@@ -29,7 +29,7 @@ const graph=(()=>{
     const indexed=o=>o.desktop==='catalog'&&(desktop(o)||data.sources[o.source]?.platform==='chatgpt');
     const host=data.sources.find(s=>s.catalogChecked);
     data.sources.forEach((s,i)=>{
-      if(['Unavailable','Unsupported','Skipped','Historical'].includes(s.status)||s.label==='Manual')return;
+      if(['Unavailable','Unsupported','Skipped'].includes(s.status)||s.label==='Manual')return;
       const label=s.platform==='chatgpt'?'ChatGPT cache / sidebar and index':s.label;
       source('source/'+s.label,label,o=>o.source===i,s.label+' / '+s.status+' / '+time(s.checked),!!s.Project);
       if(s===host){

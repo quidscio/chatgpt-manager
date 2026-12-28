@@ -75,7 +75,6 @@ mark{background:#ffdf8c;color:#402e08;border-radius:2px}
 #mapRows button b:has(mark){display:block}
 .icon{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:var(--teal);background:#dff2ec;flex-shrink:0}
 .icon.codex{color:#365a91;background:#e7eefb}
-.icon.historical{background:#f5eee0;color:#795622}
 #pager{padding:10px 15px;font-size:12px}
 #pager button,.compact{padding:5px 9px}
 .tags{flex-wrap:wrap;gap:5px;margin-bottom:10px}
@@ -168,7 +167,6 @@ h1{font-size:26px}
 #matrix td{display:flex;justify-content:space-between;align-items:center;padding:3px 12px;color:var(--sub)}
 #matrix td[data-name]:before{content:attr(data-name)}
 #matrix .whyButton{width:auto}
-#matrix td[colspan]{white-space:normal}
 .top .actions{width:100%;justify-content:space-between}
 #views button{padding-inline:7px}
 }

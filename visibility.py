@@ -155,8 +155,6 @@ def assess(record, sources):
 
 
 def matrix(record, sources, checks):
-    if record["kind"] == "Reference":
-        return {}
     cells = assess(record, sources)
     if checks:
         for interface, result in cells.items():

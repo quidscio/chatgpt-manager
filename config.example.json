@@ -5,7 +5,5 @@
   "codex_home": null,
   "wsl_enabled": true,
   "wsl_distro": null,
-  "wsl_home": null,
-  "reference_file": null,
-  "reference_date": null
+  "wsl_home": null
 }

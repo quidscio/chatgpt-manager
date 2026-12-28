@@ -18,7 +18,7 @@ const sources = r => srcs(r).join(' / ');
 const recent = r => r.last || r.updated;
 const project = r => r.kind==='Project';
 const session = r => r.kind==='Session';
-const labels = {All:'All',Project:'Projects',Session:'Sessions',Compare:'Compare',Review:'Review',Reference:'Reference',Sources:'Sources'};
+const labels = {All:'All',Project:'Projects',Session:'Sessions',Compare:'Compare',Review:'Review',Sources:'Sources'};
 const size = 50;
 let data, byId, rows=[], selected='', page=0, view='Project', mode='', busy=false;
 let matrixMode=false;
@@ -49,7 +49,7 @@ function ratingButton(r,name,compact){
     (cell.relatedOnly?small('Linked only'):'')+'</span></button>';
 }
 function visibilitySummary(r){
-  if(!r.visibility || r.kind==='Reference')return '';
+  if(!r.visibility)return '';
   return '<section class="section visibility"><div class="row"><h3>Where to look</h3>'+
     '<button class="link" data-guide>Rating guide</button></div>'+
     '<p>Select a rating for evidence. Expected and Possible are inferred.</p>'+
@@ -103,13 +103,12 @@ function drawMatrix(subset,q){
     data.interfaces.map(n=>'<th scope="col"'+column(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+
     subset.map(r=>'<tr><th scope="row"><div class="matrixTitle">'+pickBox(r)+'<button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button></div>'+
       small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+matchLines(r,q)+'</th>'+
-      (r.kind==='Reference'?'<td colspan="5">Historical name only. No visibility evidence.</td>':
-        data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join(''))+'</tr>').join('')+
+      data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join('')+'</tr>').join('')+
     '</tbody></table>':'<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
 }
 function icon(r) {
   const shape = project(r) ? 'M3 6h7l2 2h9v12H3z M3 11h18' :
-    session(r) ? 'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5' : 'M5 3h14v18H5z M9 8h6 M9 12h6 M9 16h4';
+    'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5';
   return '<span class="icon '+esc(r.family.toLowerCase())+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="'+shape+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>';
 }
 function getName(id) {return byId.get(id)?.name || id}
@@ -216,7 +215,6 @@ async function load(action,body='',headers={}) {
     const d=await resp.json();
     if(!resp.ok || d.error) throw Error(d.error || 'Could not read inventory.');
     data=d;
-    labels.Reference=data.sources.find(s=>s.referenceDate)?.label || 'Reference';
     if(data.interfaces && !$('interface').options.length){
       $('interface').innerHTML='<option value="">Any interface</option>'+data.interfaces.map(n=>'<option>'+esc(n)+'</option>').join('');
     }
@@ -272,7 +270,7 @@ function check(r) {
   return !f || r.flags.includes(f) || (session(r) && (f===r.state || (f!=='Unknown' && f===r.archive)));
 }
 function inTab(r,t) {
-  return t==='All' || r.kind===t || (t==='Review' && !session(r) && (r.flags.length || r.review.decision));
+  return t==='All' || r.kind===t || (t==='Review' && project(r) && (r.flags.length || r.review.decision));
 }
 function render() {
   if(!data)return;
@@ -284,7 +282,7 @@ function render() {
   $('explore').hidden=view!=='Compare';
   $('searchbar').hidden=view==='Compare';
   $('selectionBar').hidden=$('workspace').hidden=$('filters').hidden=['Sources','Compare'].includes(view);
-  $('views').hidden=!data.interfaces || ['Sources','Compare','Reference'].includes(view);
+  $('views').hidden=!data.interfaces || $('workspace').hidden;
   $('listView').setAttribute('aria-pressed',!matrixMode);
   $('matrixView').setAttribute('aria-pressed',matrixMode);
   $('visibilityTools').hidden=$('matrix').hidden=!matrixMode;
@@ -295,7 +293,6 @@ function render() {
   if(view==='Sources'){showSources();return}
   rows=found.filter(r=>inTab(r,view));
   rows.sort((a,b)=>{
-    if(view==='Reference' && !$('sort').selectedIndex) return a.uid.localeCompare(b.uid,undefined,{numeric:true});
     if(view==='All' && a.kind!==b.kind) return a.kind.localeCompare(b.kind);
     if($('sort').selectedIndex===2 && a.linked.length!==b.linked.length) return a.linked.length-b.linked.length;
     if(!$('sort').selectedIndex && recent(a)!==recent(b))return recent(b).localeCompare(recent(a));
@@ -309,11 +306,11 @@ function render() {
   $('pager').innerHTML='<button data-step="-1" '+(!page?'disabled':'')+'>Previous</button>Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/size))+'<button data-step="1" '+((page+1)*size>=rows.length?'disabled':'')+'>Next</button>';
   if(matrixMode){drawMatrix(subset,q);updateSelection();return}
   $('list').innerHTML=subset.map(r=>{
-    const info=project(r)?r.linked.length+' linked':session(r)?r.state:'Reference';
+    const info=project(r)?r.linked.length+' linked':r.state;
     const line=[r.family,sources(r),session(r)?r.links.map(getName).join(', '):r.flags.join(' / ')].filter(Boolean).join(' / ');
     return '<div class="resultRow">'+pickBox(r)+'<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
       '<span class="text"><b>'+highlightText(r.name,q)+'</b>'+small(line)+matchLines(r,q)+'</span><span class="end">'+
-      esc(r.review.decision || info)+small(r.kind==='Reference'?data.sources[r.observations[0].source].referenceDate:date(recent(r)))+'</span></button></div>';
+      esc(r.review.decision || info)+small(date(recent(r)))+'</span></button></div>';
   }).join('') || '<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
   updateSelection();
   detail();
@@ -340,7 +337,6 @@ function summary(r) {
     (a.decision?'<div class="box"><b>'+esc(a.decision)+'</b><p>'+esc([a.preferred?'Preferred - '+getName(a.preferred):'',a.aliases,a.notes].filter(Boolean).join('\n'))+'</p></div>':'');
 }
 function reopen(r){
-  if(r.kind==='Reference') return 'Historical menu name only. Check the current project list.';
   if(r.family==='Manual')return 'Local entry only. Use your notes to locate the original.';
   if(r.family==='ChatGPT')return 'Search the matching ChatGPT account and workspace by '+(project(r)?'project name.':'chat title. Check archived chats if missing.');
   if(session(r)&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(r.uid)&&
@@ -380,7 +376,7 @@ function drawComparison(other){
 function showSources(){
   const cols=['Project','Session','Linked','Unassigned','Unknown','Conflict','archiveArchived','archiveUnknown','archiveConflict'];
   const tableRow=(s,name)=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+
-    (['Unavailable','Skipped','Unsupported','Historical'].includes(s.status)?'-':s[c])+'</td>').join('')+'</tr>';
+    (['Unavailable','Skipped','Unsupported'].includes(s.status)?'-':s[c])+'</td>').join('')+'</tr>';
   $('sources').innerHTML='<article><div class="row"><h2>Source coverage</h2><button data-map-sources>Compare sources</button></div><p>Counts include observed records only. Web and desktop can overlap. The combined total counts each product and ID once.</p>'+
     '<div class="scroll"><table><thead><tr><th>Source</th><th>Projects</th><th>Sessions</th><th>Linked</th><th>Unassigned</th><th>Unknown link</th><th>Conflict</th><th>Archived</th><th>Archive unknown</th><th>Archive conflict</th></tr></thead><tbody>'+
     data.sources.map(s=>tableRow(s,s.label)).join('')+tableRow(data.totals,'Distinct total')+'</tbody></table></div>'+
@@ -465,7 +461,7 @@ document.onclick=e=>{
   }
   if(d.tab){
     view=d.tab;page=0;selected='';
-    if(['Reference','Sources','Compare'].includes(view))matrixMode=false;
+    if(['Sources','Compare'].includes(view))matrixMode=false;
     render();
   }
   if(b.id==='matrixView'){matrixMode=true;render()}

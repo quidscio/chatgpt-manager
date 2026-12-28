@@ -41,16 +41,15 @@ The app reads built-in defaults, then the selected JSON file, then command-line 
 | `codex_home` | Local profile directory. With `null`, the app uses `CODEX_HOME` or the current user's `.codex` directory. |
 | `wsl_enabled`, `wsl_distro` | Windows only. Defaults to `true` and `null` for the default distribution. Set the name explicitly to keep using a particular distribution. |
 | `wsl_home` | Absolute Linux path to the Codex profile in that distribution. With `null`, use that process's `CODEX_HOME` or `~/.codex`. |
-| `reference_file`, `reference_date` | Optional historical report path and its date in `YYYY-MM-DD` form. Set both or leave both `null`. The report must be a compatible inventory HTML file with an embedded JSON history list. |
 
-Changing `data_dir` selects a different database. It does not migrate saved decisions. To carry your library to another computer, stop the app and copy the database privately into the new data directory. Update the machine-specific settings there. Keep historical reports private and preserve their date and row order, which identify saved reviews. A Git checkout alone contains no personal inventory.
+Changing `data_dir` selects a different database. It does not migrate saved decisions. To carry your library to another computer, stop the app and copy the database privately into the new data directory. Update the machine-specific settings there. A Git checkout alone contains no personal inventory.
 
 ## Use the library
 
 1. Choose **Refresh local** after activity in the desktop app or CLI. Reloading a tab reuses the server's snapshot. **Sources** gives distinct counts, timestamps, skipped sources and coverage notes. Its origin breakdown uses the recorded originator and falls back to the source field. A source label alone cannot always distinguish CLI, app and editor usage.
 2. Press `/` to focus the search box. Search by title, alias, ID, project name, folder, repository, account, origin or note. Editing the query switches to **All** and resets the source and record filters. Sorting and matrix filters persist. Choose **All ratings** to remove the visibility restriction. Narrow by tab or source afterward. Select a record for evidence and reopening guidance. The app never runs a suggested Codex resume command.
 3. Use **Review** for overlaps, low counts, job prefixes and saved reviews. In **List**, select a record and choose **Review & notes**. For a suggested pair, choose **Compare**, then **Prefer this project** to fill in a preference for the original selection. Choose a decision and **Save locally**. Preferences never merge records or change membership. Use **Add project** for a missing name. Manual IDs are independent local IDs.
-4. **Reference** shows the configured report's names without running its scripts. Its tab includes the configured month and day. Without a configured report, the tab is empty and **Sources** shows it as skipped. A missing or unreadable configured report appears as unavailable. **Job prefix** matches job or jobs followed by a space, hyphen or underscore. Historical rows never contribute to project or session totals.
+4. **Job prefix** finds projects whose names begin with job or jobs followed by a space, hyphen or underscore.
 5. **Import export** accepts a selected account ZIP or recognized JSON or JSONL file. Use a distinct label per account and workspace. Reusing a label replaces that label's snapshot, including with partial input. Invalid ZIPs, invalid JSON arrays and inputs with no accepted records leave prior data intact. Check **Sources** after import. Local refresh preserves imports. The browser sends the file to this computer's loopback server only.
 6. **Export CSV** downloads all filtered rows across pages, including IDs, sources and decisions. Spreadsheet formula prefixes are quoted defensively. Treat downloads and backups as private.
 
@@ -58,7 +57,7 @@ Changing `data_dir` selects a different database. It does not migrate saved deci
 
 Search in Inventory to highlight matching text. A labeled excerpt explains matches in fields such as folders, aliases, notes and linked project names. Select a record to see **Search matches** in its details. Searches ignore capitalization and accept either slash direction in paths.
 
-Check two project boxes in **List** or **Visibility matrix**, then click **Compare selected**. The first check sets A and the second sets B. You can change searches, filters, tabs or pages between checks. Remove either selection or use **Clear selection** to start over. The picks last only until the page reloads. Sessions and historical references have no project checkbox.
+Check two project boxes in **List** or **Visibility matrix**, then click **Compare selected**. The first check sets A and the second sets B. You can change searches, filters, tabs or pages between checks. Remove either selection or use **Clear selection** to start over. The picks last only until the page reloads. Only project rows have a comparison checkbox.
 
 Alternatively select **Compare** and choose A and B directly. The keyword field above the dropdowns filters both lists. The project picker starts with the Inventory search when opened from Inventory and searches the same project metadata. Source and section choices also match their member records. Changing this field keeps the displayed pair until you choose a group. **Clear filter** restores all choices. The separate conversation search narrows the diagram's list. The list grows as you make the window taller.
 
@@ -84,7 +83,7 @@ Open [Projects](http://127.0.0.1:8765/#visibility-projects) or [Sessions](http:/
 | Unavailable | The interface does not expose that type of listing in normal use.                            |
 | Unknown     | There is too little evidence. Missing records can reflect gaps in coverage.                  |
 
-Use the interface dropdown to highlight a column and the rating dropdown to filter on that column. With **Any interface**, one matching cell qualifies a row. **Export CSV** includes all five ratings, their basis and reasons across every filtered page. Historical reference names have no visibility ratings.
+Use the interface dropdown to highlight a column and the rating dropdown to filter on that column. With **Any interface**, one matching cell qualifies a row. **Export CSV** includes all five ratings, their basis and reasons across every filtered page.
 
 Use **I saw it here** after checking the exact item in the named interface. **Clear confirmation** returns to the computed rating. Both actions affect only local manager data. Checks are scoped to the product, record type, ID, interface, known account and workspace information, and relevant local profile when present. If the scope changes, an older check can be retained but hidden. A check on a project never confirms its sessions. A **Linked only** cell leads to a different project ID. Verify the linked record in its own row. Unsupported listings and links to other IDs cannot be marked as seen for the selected record.
 

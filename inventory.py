@@ -28,26 +28,6 @@ def folder_key(path):
     return posixpath.normpath(path).rstrip("/") or "/"
 
 
-def history(settings):
-    if not settings.reference_file:
-        return source("Reference", "No historical report configured", "Skipped")
-    day = settings.reference_date
-    s = source(f"{day:%b} {day.day} reference", settings.reference_file, "Historical")
-    s["referenceDate"] = day.isoformat()
-    try:
-        page = settings.reference_file.read_text(encoding="utf-8-sig")
-        names = json.loads(re.search(r'id="data">(.*?)</script>', page, re.S)[1])["history"]
-        if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
-            raise ValueError("Invalid historical list")
-        for i, name in enumerate(names, 1):
-            add(s, "Reference", "Historical", f"{day.isoformat()}/{i}", name,
-                "Menu row " + str(i) + (" (clipped)" if name.endswith("...") else ""))
-        s["notes"].append(f"{len(names)} names only. Excluded from project and session totals.")
-    except (OSError, ValueError, KeyError, TypeError):
-        s["status"] = "Unavailable"
-    return s
-
-
 def scan_wsl(settings):
     distro = settings.wsl_distro
     if settings.wsl_enabled:
@@ -78,7 +58,7 @@ def scan_all(settings):
     results = local(settings.codex_home, label, True, platform=platform, scratch=settings.data_dir)
     if platform == "windows":
         results.append(scan_wsl(settings))
-    return results + [history(settings)]
+    return results
 
 
 class Store:
@@ -207,8 +187,7 @@ def assemble(sources, reviews, checks=None):
             if other:
                 p["related"].setdefault(other["key"], []).append("Refers to")
                 other["related"].setdefault(p["key"], []).append("Referred to by")
-    candidates = [x for x in items.values() if x["kind"] != "Session"]
-    for a, b in combinations(candidates, 2):
+    for a, b in combinations(projects, 2):
         if set(a["paths"]).intersection(b["paths"]):
             relate(a, b, "Shared folder")
         x, y = sorted((re.sub(r"[\W_]", "", p["name"].casefold()) for p in (a, b)), key=len)
@@ -216,7 +195,7 @@ def assemble(sources, reviews, checks=None):
             continue
         if x == y or (len(x) >= 5 and (y.startswith(x) or SequenceMatcher(None, x, y).ratio() >= .86)):
             relate(a, b, "Same name" if x == y else "Similar name")
-    for p in candidates:
+    for p in projects:
         if p["related"]:
             p["flags"].append("Overlap")
         if re.match(r"jobs?[\s_-]", p["name"], re.I):
@@ -247,5 +226,5 @@ def counts(groups):
             _, state, arc = classify(group)
             c[state] += 1
             c["archive" + arc] += 1
-    return {k: c[k] for k in ("Project", "Session", "Reference", "Unassigned", "Unknown", "Linked",
+    return {k: c[k] for k in ("Project", "Session", "Unassigned", "Unknown", "Linked",
                                "Conflict", "archiveArchived", "archiveUnknown", "archiveConflict")}

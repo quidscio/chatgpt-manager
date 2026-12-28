@@ -11,7 +11,7 @@ from uuid import uuid4
 import zipfile
 
 from exports import read_export
-from inventory import Store, assemble, folder_key, scan_all, scan_wsl, history
+from inventory import Store, assemble, folder_key, scan_all, scan_wsl
 from settings import ROOT, Settings, load_settings, startup
 from scan import add, local, source
 from manager import Manager
@@ -31,10 +31,7 @@ def sample():
     c["platform"] = "chatgpt"
     add(c, "Project", "ChatGPT", "g-p-t", "Trail atlas", "sidebar", desktop="sidebar")
     add(c, "Session", "ChatGPT", "c", "Draft", "catalog", links=["g-p-t"], desktop="catalog")
-    h = source("Jan 1 reference", "Synthetic reference", "Historical")
-    h["referenceDate"] = "2025-01-01"
-    add(h, "Reference", "Historical", "day/1", "job_example...", "Clipped")
-    return [s, c, h]
+    return [s, c]
 
 
 def imported():
@@ -84,13 +81,9 @@ class Tests(unittest.TestCase):
             s = load_settings(config)
         self.assertEqual(s.codex_home, self.root / "profile")
         self.assertEqual(s.data_dir, self.root / "private")
-        self.assertEqual(history(s)["status"], "Skipped")
         self.assertFalse(s.data_dir.exists())
-        report = self.root / "sample.html"
-        report.write_text('<script id="data">{"history":["Sample"]}</script>')
         config.write_text(json.dumps(dict(codex_home="sample home", data_dir="library", port=8901,
-                                          open_browser=False, wsl_enabled=False,
-                                          reference_file=report.name, reference_date="2025-01-01")))
+                                          open_browser=False, wsl_enabled=False)))
         args = ["--config", str(config)]
         s = startup(args)
         self.assertEqual(s.port, 8901)
@@ -98,7 +91,6 @@ class Tests(unittest.TestCase):
         self.assertFalse(s.wsl_enabled)
         self.assertEqual(s.data_dir, self.root / "library")
         self.assertEqual(s.codex_home, self.root / "sample home")
-        self.assertEqual(history(s)["rows"][0]["uid"], "2025-01-01/1")
         override = startup(args + ["--port", "0", "--browser", "--wsl", "demo"])
         self.assertEqual(override.port, 0)
         self.assertTrue(override.open_browser and override.wsl_enabled)
@@ -109,7 +101,7 @@ class Tests(unittest.TestCase):
         config = self.root / "settings.json"
         for bad in [dict(port=True), dict(port=-1), dict(open_browser="no"), dict(extra=1),
                     dict(codex_home="profile", data_dir="profile/sub"), dict(wsl_home="relative"),
-                    dict(reference_date="2025-01-01"), dict(reference_file="one",reference_date="invalid")]:
+                    dict(wsl_distro=123), dict(data_dir="")]:
             config.write_text(json.dumps(bad))
             with self.assertRaises(ValueError):
                 load_settings(config)
@@ -124,7 +116,7 @@ class Tests(unittest.TestCase):
         settings = Settings(codex_home=home, data_dir=self.root)
         with patch.dict("os.environ", WSL_DISTRO_NAME=""), patch("inventory.subprocess.run") as run:
             scans = scan_all(settings)
-            self.assertEqual(scans[0]["platform"], "native")
+            self.assertEqual([s["platform"] for s in scans], ["native", "chatgpt"])
             v = assemble(scans,{})["items"][0]["visibility"]
             self.assertEqual(v[WINDOWS]["status"], "Unknown")
             self.assertEqual(v[WSL]["status"], "Unknown")
@@ -133,7 +125,8 @@ class Tests(unittest.TestCase):
     def test_distinct(self):
         d = assemble(sample(), {})
         self.assertEqual(d["totals"]["Project"], 3)
-        self.assertEqual(d["totals"]["Reference"], 1)
+        self.assertEqual(d["totals"]["Session"], 3)
+        self.assertEqual(len(d["items"]), d["totals"]["Project"] + d["totals"]["Session"])
         a, b, t, u = d["items"][:4]
         self.assertEqual(a["linked"], [t["key"]])
         self.assertFalse(b["linked"])
@@ -189,7 +182,7 @@ class Tests(unittest.TestCase):
         cells = {r["uid"]:r["visibility"] for r in d["items"]}
         self.assertEqual(tuple(d["interfaces"]), ("ChatGPT App", "Codex App", "ChatGPT Web",
                                                   "Codex CLI (WSL)", "Codex CLI (Windows)"))
-        self.assertFalse(cells.pop("day/1"))
+        self.assertEqual(len(cells), 6)
         for v in cells.values():
             self.assertEqual(tuple(v), INTERFACES)
             self.assertTrue(all(c["reason"] and c["status"] != "Confirmed" for c in v.values()))
@@ -221,7 +214,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(v["b"][WSL]["status"], "Expected")
         self.assertEqual(v["a"][WSL]["status"], "Unknown")
 
-    def test_visibility_export_and_reference(self):
+    def test_visibility_export_and_missing_project(self):
         s = imported()
         add(s, "Session", "ChatGPT", "x", "Missing", "export", links=["g-p-missing"])
         v = {r["key"]:r["visibility"] for r in assemble([s], {})["items"]}
