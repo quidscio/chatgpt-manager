@@ -94,7 +94,12 @@ The destination uses its own signed-in account, workspace and local profile. Che
 
 Search in Inventory to highlight matching text. A labeled excerpt explains matches in fields such as folders, aliases, notes and linked project names. Select a record to see **Search matches** in its details. Searches ignore capitalization and accept either slash direction in paths.
 
-Check two project boxes in **List** or **Visibility matrix**, then click **Compare selected**. The first check sets A and the second sets B. You can change searches, filters, tabs or pages between checks. Remove either selection or use **Clear selection** to start over. The picks last only until the page reloads. Only project rows have a comparison checkbox.
+Both **List** and **Visibility matrix** show a folder for a project and a speech bubble for a session. Hover over an icon to check the product and type. Click the name for details. Check any combination of rows to select them.
+
+- **Ctrl-click** (Command-click on Mac) on a record name toggles its checkbox. **Shift-click** selects a range on the current page. **Select page** checks or clears the current page only.
+- Checks survive searches, filters, sorts, view changes, paging and **Refresh local** while the records still exist. **Selected** clears the filters and shows all checked records. Use **Export CSV** there to export the selection. Uncheck individual rows or choose **Clear selection**. Reloading the browser tab clears the checks.
+- With two projects, **Compare selected** opens the conversation map in selection order, A then B. With two sessions or a project and a session, it opens their details side by side. You can inspect either conversation there.
+- With three or more records, **Compare in matrix** shows the checked records together in the visibility matrix. The conversation map still compares two groups at a time.
 
 Alternatively select **Compare** and choose A and B directly. The keyword field above the dropdowns filters both lists. The project picker starts with the Inventory search when opened from Inventory and searches the same project metadata. Source and section choices also match their member records. Changing this field keeps the displayed pair until you choose a group. **Clear filter** restores all choices. The separate conversation search narrows the diagram's list. The list grows as you make the window taller.
 

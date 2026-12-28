@@ -34,7 +34,7 @@ header button:hover{background:#335961}
 #query{border:none;outline:0;flex:1;font-size:16px;padding:14px 2px;color:var(--ink)}
 kbd{border:1px solid var(--line);border-radius:4px;padding:1px 7px}
 nav{gap:24px;overflow:auto;border-bottom:1px solid #cdd9d9;margin-top:10px}
-nav button{white-space:nowrap;border:0;border-radius:0;background:transparent;padding:13px 0 11px;border-bottom:3px solid transparent;color:var(--sub);font-size:14px}
+nav button{flex:none;white-space:nowrap;border:0;border-radius:0;background:transparent;padding:13px 0 11px;border-bottom:3px solid transparent;color:var(--sub);font-size:14px}
 nav button.current{color:var(--teal);border-color:var(--teal)}
 nav span,.tag{font-size:12px;background:#edf1f3;color:#42575e;border-radius:5px;padding:3px 7px;font-weight:530;display:inline-block}
 nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
@@ -52,24 +52,32 @@ nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
 #detail{padding:22px;max-height:max(490px,calc(100vh - 342px))}
 #detail,article,.record,dialog{overflow-wrap:anywhere}
 .record{width:100%;padding:15px 16px;border:0;border-left:4px solid transparent;border-bottom:1px solid #e9eeee;border-radius:0;gap:13px;text-align:left;font-size:14px}
-.record.selected{background:#e8f5f1;border-left-color:var(--teal)}
+.record.selected{border-left-color:var(--teal)}
 .record .text{flex:1;min-width:0}
 .record .text b,.record small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .record .end{font-size:12px;text-align:right;font-weight:500}
 .resultRow,.matrixTitle,.pickBox,#selectionBar,#selectionNames,#selectionNames button{display:flex;align-items:center}
 .resultRow{border-bottom:1px solid #e9eeee}
 .resultRow .record{border-bottom:0;flex:1;min-width:0}
-.resultRow:has(.selected){background:#e8f5f1}
+.resultRow:has(.selected),.record.selected{background:var(--focus-bg,#e8f5f1)}
+#list:has(:checked){--focus-bg:#f6f9f9}
 .pickBox{margin:0;padding:10px 5px 10px 13px;align-self:stretch;cursor:pointer}
 .pickBox input{width:17px;height:17px;margin:0;cursor:pointer;accent-color:var(--teal)}
-.pickBox input:disabled{cursor:default}
+.pickBox:has(input:disabled),.pickBox input:disabled{cursor:default}
+.resultRow:has([data-pick]:checked),.resultRow:has([data-pick]:checked) .record,#matrix tbody th:has([data-pick]:checked){background:#e0f3ed}
+.resultRow:has([data-pick]:checked),#matrix tbody th:has([data-pick]:checked){box-shadow:inset 3px 0 var(--teal)}
 .matrixTitle .pickBox{padding:5px 9px 5px 0}
+.matrixTitle .icon{margin-right:10px}
+.matrixText{min-width:0;flex:1}
 #selectionBar{justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
-#selectionBar:has([data-remove-pick]){background:#e3f2ed;padding:9px 12px;border-radius:9px}
+#selectionBar:has(#clearSelection:not([hidden])){background:#e3f2ed;padding-right:10px;border-radius:9px}
+#selectionBar .pickBox{font-size:13px;gap:8px;white-space:nowrap}
+#selectionBar .actions{flex-wrap:wrap}
 #selectionBar small{margin:0;font-size:13px}
 #selectionBar button{padding:6px 10px}
-#selectionNames{flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 360px}
-#selectionNames button{gap:8px;font-size:12px;max-width:100%}
+#selectionNames{flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 290px}
+#selectionNames button{gap:8px;font-size:12px;max-width:100%;min-width:0;flex:0 1 auto}
+@media(min-width:571px){#selectionNames:has(button+button) button{max-width:calc(50% - 4px)}}
 #selectionNames span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:320px}
 #selectionNames svg{flex:none}
 #selectionNames b{color:var(--teal)}
@@ -177,7 +185,8 @@ dialog p{font-size:13px;margin:12px 0}
 }
 @media(max-width:900px){
 .sub,.private,kbd{display:none}
-nav{gap:16px}
+nav{gap:0 16px;flex-wrap:wrap}
+nav button{padding-block:9px 7px}
 #workspace{grid-template-columns:1fr}
 #list{max-height:310px}
 #detail{max-height:none}
@@ -186,6 +195,12 @@ header{flex-wrap:wrap}
 }
 @media(max-width:570px){
 #pair{grid-template-columns:1fr}
+#selectionBar{gap:6px;padding:5px 0}
+#selectionNames{flex-basis:160px}
+#selectionBar .actions{margin-left:auto}
+#selectionNames button{width:100%}
+#selectionNames svg{margin-left:auto}
+#selectionBar .pickBox{padding:6px}
 .brand{width:100%}
 header .spacer,#filters .spacer{display:none}
 .top{align-items:start}

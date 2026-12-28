@@ -36,11 +36,12 @@ function recordOrder(sort){
     }
   }
 }
-const labels = {All:'All',Project:'Projects',Session:'Sessions',Compare:'Compare',Review:'Review',Sources:'Sources'};
+const labels = {All:'All',Project:'Projects',Session:'Sessions',Selected:'Selected',Compare:'Compare',Review:'Review',Sources:'Sources'};
 const size = 50;
 let data, byId, rows=[], selected='', page=0, view='Project', mode='', busy=false;
 let matrixMode=false;
 const picked=new Set();
+let pickAnchor='';
 const meanings={
   Confirmed:'You recorded seeing the item in this interface on the date shown.',
   Expected:'Inferred from local records or normal account sync. The interface has not been checked.',
@@ -119,15 +120,16 @@ function drawMatrix(subset,q){
   const column=name=>name===focus?' class="focusColumn"':'';
   $('matrix').innerHTML=subset.length?'<table aria-label="Visibility matrix"><thead><tr><th scope="col">Record</th>'+
     data.interfaces.map(n=>'<th scope="col"'+column(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+
-    subset.map(r=>'<tr><th scope="row"><div class="matrixTitle">'+pickBox(r)+'<button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button></div>'+
-      small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+matchLines(r,q)+'</th>'+
+    subset.map(r=>'<tr><th scope="row"><div class="matrixTitle">'+pickBox(r)+icon(r)+
+      '<div class="matrixText"><button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button>'+
+      small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+matchLines(r,q)+'</div></div></th>'+
       data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join('')+'</tr>').join('')+
     '</tbody></table>':'<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
 }
 function icon(r) {
   const shape = project(r) ? 'M3 6h7l2 2h9v12H3z M3 11h18' :
     'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5';
-  return '<span class="icon '+esc(r.family.toLowerCase())+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="'+shape+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>';
+  return '<span class="icon '+esc(r.family.toLowerCase())+'" title="'+esc(r.family+' '+r.kind)+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="'+shape+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>';
 }
 function getName(id) {return byId.get(id)?.name || id}
 function link(id) {
@@ -195,33 +197,55 @@ function matchLines(r,q,all=false){
     (hits.length>lines.length?small('+'+(hits.length-lines.length)+' more in details'):'');
 }
 function pickBox(r){
-  if(!project(r))return '';
-  const label='Select for comparison / '+r.name+' / '+r.family+' / '+r.uid.slice(-8);
-  return '<label class="pickBox" title="'+esc(label)+'"><input type="checkbox" data-pick="'+esc(r.key)+
+  const label='Select '+r.kind.toLowerCase()+' / '+r.name+' / '+r.family+' / '+r.uid.slice(-8);
+  return '<label class="pickBox" title="'+esc(label)+' (Shift-click for a range)"><input type="checkbox" data-pick="'+esc(r.key)+
     '" aria-label="'+esc(label)+'"></label>';
 }
+const pageKeys=()=>rows.slice(page*size,(page+1)*size).map(r=>r.key);
+function pickLabel(key,i){
+  const r=byId.get(key),label=r.name+' / '+r.kind+' / '+r.family+' / '+r.uid.slice(-8);
+  return '<button data-remove-pick="'+esc(key)+'" aria-label="Remove '+esc(label)+'" title="Remove '+esc(label)+'">'+
+    '<b>'+(i?'B':'A')+'</b><span>'+esc(label)+'</span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>';
+}
 function updateSelection(){
-  for(const k of picked)if(byId.get(k)?.kind!=='Project')picked.delete(k);
-  const full=picked.size===2;
-  $('selectionBar').hidden=$('workspace').hidden||(!picked.size&&!rows.some(project));
-  $('compareSelected').disabled=!full;
-  $('clearSelection').hidden=!picked.size;
-  $('selectionNames').innerHTML=Array.from(picked,(k,i)=>{
-    const p=byId.get(k),label=p.name+' / '+p.family+' / '+p.uid.slice(-8);
-    return '<button data-remove-pick="'+esc(k)+'" aria-label="Remove '+esc(label)+'" title="Remove '+esc(label)+'">'+
-      '<b>'+(i?'B':'A')+'</b><span>'+esc(label)+'</span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>';
-  }).join('')+(full?'':small(picked.size?'Select one more project':'Check two projects to compare'));
+  const keys=pageKeys(),checked=keys.filter(k=>picked.has(k)).length;
+  const count=picked.size,projects=[...picked].filter(k=>project(byId.get(k))).length;
+  $('selectionBar').hidden=$('workspace').hidden||(!count&&!rows.length);
+  $('pickPage').checked=checked>0&&checked===keys.length;
+  $('pickPage').indeterminate=checked>0&&checked<keys.length;
+  $('pickPage').disabled=!keys.length;
+  $('selectedTab').hidden=!count;
+  $('selectedCount').textContent=count;
+  $('compareSelected').disabled=count<2||(count>2&&view==='Selected'&&matrixMode&&rows.length===count);
+  $('compareSelected').textContent=count>2?'Compare in matrix':'Compare selected';
+  $('clearSelection').hidden=!count;
+  $('selectionNames').innerHTML=count>2?
+    '<strong>'+count+' selected</strong>'+small('Projects '+projects+' / Sessions '+(count-projects)):
+    Array.from(picked,pickLabel).join('')+(count===2?'':small(count?'Select one more record to compare':'Check projects or sessions to compare'));
   document.querySelectorAll('[data-pick]').forEach(box=>{
     box.checked=picked.has(box.dataset.pick);
-    box.disabled=full&&!box.checked;
   });
 }
-$('workspace').onchange=e=>{
-  const box=e.target,key=box.dataset.pick;
-  if(!key)return;
-  if(box.checked&&picked.size<2)picked.add(key);
-  else picked.delete(key);
-  updateSelection();
+function changeSelection(keys,checked,anchor=''){
+  for(const key of keys){
+    if(checked)picked.add(key);
+    else picked.delete(key);
+  }
+  pickAnchor=anchor;
+  if(view==='Selected'){
+    if(!picked.size)view='All';
+    render();
+  }else updateSelection();
+}
+function pickRecord(key,checked,range){
+  const keys=pageKeys(),a=keys.indexOf(pickAnchor),b=keys.indexOf(key);
+  if(range&&a>=0&&b>=0)changeSelection(keys.slice(Math.min(a,b),Math.max(a,b)+1),checked,pickAnchor);
+  else changeSelection([key],checked,key);
+}
+$('pickPage').onchange=e=>changeSelection(pageKeys(),e.target.checked);
+$('workspace').onclick=e=>{
+  const box=e.target;
+  if(box.dataset.pick)pickRecord(box.dataset.pick,box.checked,e.shiftKey);
 };
 async function load(action,body='',headers={}) {
   if (busy) return;
@@ -237,6 +261,8 @@ async function load(action,body='',headers={}) {
       $('interface').innerHTML='<option value="">Any interface</option>'+data.interfaces.map(n=>'<option>'+esc(n)+'</option>').join('');
     }
     byId=new Map(data.items.map(r=>[r.key,r]));
+    for(const k of picked)if(!byId.has(k))picked.delete(k);
+    if(view==='Selected'&&!picked.size)view='All';
     data.items.forEach(indexRow);
     const prev=$('src').value;
     $('src').innerHTML='<option value="">All sources</option>'+data.sources.map(s=>'<option>'+esc(s.label)+'</option>').join('');
@@ -251,7 +277,7 @@ async function load(action,body='',headers={}) {
       (action==='import'?'Import saved. Check Sources for coverage. ':'');
     if(action==='confirm'){
       $('visibilityDialog').close();
-      if($('comparison').open)drawComparison($('comparison').dataset.other);
+      if($('comparison').open)drawComparison($('comparison').dataset.other,$('comparison').dataset.first);
     }
     if(action==='manual'||action==='import') {
       matrixMode=false;
@@ -288,15 +314,22 @@ function check(r) {
   return !f || r.flags.includes(f) || (session(r) && (f===r.state || (f!=='Unknown' && f===r.archive)));
 }
 function inTab(r,t) {
+  if(t==='Selected')return picked.has(r.key);
   return t==='All' || r.kind===t || (t==='Review' && project(r) && (r.flags.length || r.review.decision));
 }
 function render() {
   if(!data)return;
+  pickAnchor='';
   const q=searchQuery($('query').value);
   const found=data.items.filter(r=>matchesQuery(r,q) && check(r));
-  $('nav').innerHTML=Object.entries(labels).map(([t,l])=>
-    '<button data-tab="'+t+'" class="'+(view===t?'current':'')+'" aria-pressed="'+(view===t)+'">'+esc(l)+
-    (['Sources','Compare'].includes(t)?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>')+'</button>').join('');
+  $('nav').innerHTML=Object.entries(labels).map(([t,l])=>{
+    const selection=t==='Selected';
+    const count=selection?'<span id="selectedCount">'+picked.size+'</span>':
+      ['Sources','Compare'].includes(t)?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>';
+    return '<button data-tab="'+t+'" '+(selection?'id="selectedTab" ':'')+'class="'+(view===t?'current':'')+
+      '" aria-pressed="'+(view===t)+'">'+esc(l)+count+'</button>';
+  }).join('');
+  $('selectedTab').hidden=!picked.size;
   $('explore').hidden=view!=='Compare';
   $('searchbar').hidden=view==='Compare';
   $('selectionBar').hidden=$('workspace').hidden=$('filters').hidden=['Sources','Compare'].includes(view);
@@ -386,13 +419,15 @@ function detail() {
     (r.hints.length?'<details><summary>Folder hints ('+r.hints.length+')</summary><p>Same folder or a subfolder. Membership unconfirmed.</p>'+r.hints.map(id=>link(id)+paths(byId.get(id))).join('')+'</details>':'')+
     '<div class="section"><h3>How to reopen</h3><p>'+esc(reopen(r))+'</p><h3>Source evidence</h3>'+evidence(r)+'</div>';
 }
-function drawComparison(other){
+function drawComparison(other,first=selected){
+  $('comparison').dataset.first=first;
   $('comparison').dataset.other=other;
-  $('graphPair').hidden=![selected,other].every(id=>project(byId.get(id)));
-  $('pair').innerHTML=[selected,other].map(id=>{
+  const projects=[first,other].every(id=>project(byId.get(id)));
+  $('graphPair').hidden=!projects;
+  $('pair').innerHTML=[first,other].map(id=>{
     const r=byId.get(id);
-    const why=r.related[id===selected?other:selected]||[];
-    return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(project(r)?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+evidence(r)+'</article>';
+    const why=r.related[id===first?other:first]||[];
+    return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(projects?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+evidence(r)+'</article>';
   }).join('');
 }
 function showSources(){
@@ -484,12 +519,32 @@ document.onclick=e=>{
   const b=e.target.closest('button');
   if(!b || busy)return;
   const d=b.dataset;
-  if(d.removePick||b.id==='clearSelection'){
-    if(d.removePick)picked.delete(d.removePick);else picked.clear();
-    updateSelection();return;
+  if((d.id||d.open)&&(e.ctrlKey||e.metaKey||e.shiftKey)){
+    const key=d.id||d.open;
+    pickRecord(key,!picked.has(key),e.shiftKey);return;
   }
-  if(b.id==='compareSelected'||(d.tab==='Compare'&&(picked.size||$('query').value.trim()))){
-    graph.open('projects',...picked);return;
+  if(d.removePick||b.id==='clearSelection'){
+    changeSelection(d.removePick?[d.removePick]:[...picked],false);return;
+  }
+  if(d.tab==='Selected'||(b.id==='compareSelected'&&picked.size>2)){
+    clearFilters();view='Selected';selected='';
+    if(b.id==='compareSelected')matrixMode=true;
+    render();$(matrixMode?'matrix':'list').scrollTop=0;return;
+  }
+  if(b.id==='compareSelected'){
+    const [first,other]=picked;
+    if(project(byId.get(first))&&project(byId.get(other)))graph.open('projects',first,other);
+    else{
+      drawComparison(other,first);
+      $('comparison').showModal();
+    }
+    return;
+  }
+  if(d.tab==='Compare'){
+    if(picked.size&&picked.size<=2&&[...picked].every(k=>project(byId.get(k)))){
+      graph.open('projects',...picked);return;
+    }
+    if($('query').value.trim()){graph.open('projects');return}
   }
   if(d.tab){
     view=d.tab;page=0;selected='';
