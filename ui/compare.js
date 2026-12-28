@@ -6,6 +6,8 @@ const graph=(()=>{
   let kind='projects', rule='title', filter='all', query='', chosen='', zoom=1;
   let groups=[], pairs={}, result, version, maps, features, suggestions, lookup;
   const keywords={projects:'',sources:'',sections:''};
+  const groupOrder={projects:'Name A-Z',sources:'Source order',sections:'Section order'};
+  let listOrder='Paired first', smallest=false;
   const order=(a,b)=>b.updated.localeCompare(a.updated)||a.key.localeCompare(b.key);
   const group=(id,name,keys,note='',projects=[])=>({id,name,ids:new Set(keys),note,projects});
   const words=s=>s.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu)||[];
@@ -127,10 +129,19 @@ const graph=(()=>{
     });
     const n=hits.filter(Boolean).length;
     const hidden=[];
+    const indexes=groups.map((_,i)=>i);
+    const sort=groupOrder[kind];
+    const names=(a,b)=>groups[a].name.localeCompare(groups[b].name)||a-b;
+    if(sort==='Name A-Z')indexes.sort(names);
+    if(sort==='Name Z-A')indexes.sort((a,b)=>names(b,a));
+    if(sort==='Largest first')indexes.sort((a,b)=>groups[b].ids.size-groups[a].ids.size||names(a,b));
+    if(sort==='Smallest first')indexes.sort((a,b)=>groups[a].ids.size-groups[b].ids.size||names(a,b));
+    if(sort.startsWith('Reverse '))indexes.reverse();
     ['A','B'].forEach((side,i)=>{
       const picker=$('group'+side),current=pairs[kind][i];
       picker.replaceChildren();
-      groups.forEach((g,j)=>{
+      indexes.forEach(j=>{
+        const g=groups[j];
         const active=g.id===current;
         if(!hits[j]&&!active)return;
         const option=new Option(g.name+' ('+g.ids.size+')',String(j),active,active);
@@ -171,7 +182,8 @@ const graph=(()=>{
       return {g,shared,suggested,count,coverage:total?2*count/total:0,rel};
     });
     ranked.sort((a,b)=>b.count-a.count||b.coverage-a.coverage||b.shared-a.shared||b.rel.length-a.rel.length);
-    suggestions=ranked.filter(r=>r.count).slice(0,6);
+    suggestions=ranked.filter(r=>r.count);
+    if(smallest)suggestions.reverse();
     const second=ranked.find(r=>r.g.id===old[1])?.g||
       (kind==='sources'&&ranked.find(r=>r.g.id==='index')?.g)||
       (kind==='sections'&&ranked.find(r=>r.g.id==='other')?.g)||
@@ -193,15 +205,18 @@ const graph=(()=>{
     const percent=(x,y)=>y?Math.round(x*100/y)+'%':'-';
     const n=result.shared.length+result.matches.length;
     const options=Object.entries(rules).map(([v,label])=>'<option value="'+v+'" '+(v===rule?'selected':'')+'>'+label+'</option>').join('');
-    const rankedItems=suggestions.map(({g,shared,suggested,count})=>'<button data-suggest="'+groups.indexOf(g)+'" aria-pressed="'+(second===g)+'"><span>'+esc(g.name)+'</span><b>'+shared+' shared / '+suggested+' paired / '+percent(count,g.ids.size)+' of B</b></button>').join('');
+    const rankedItems=suggestions.slice(0,6).map(({g,shared,suggested,count})=>'<button data-suggest="'+groups.indexOf(g)+'" aria-pressed="'+(second===g)+'"><span>'+esc(g.name)+'</span><b>'+shared+' shared / '+suggested+' paired / '+percent(count,g.ids.size)+' of B</b></button>').join('');
     const members=g=>g.projects.map(k=>'<button class="link" data-go="'+esc(k)+'">'+esc(getName(k)+' / '+byId.get(k).family)+'</button>').join('');
     const sections=kind==='sections'?'<details><summary>Projects in these sections</summary><div class="sectionMembers">'+[first,second].map(g=>'<div><b>'+esc(g.name)+'</b>'+small(g.note)+members(g)+'</div>').join('')+'</div></details>':'';
     const groupFilter='<div class="groupFilter"><input type="search" id="groupQuery" placeholder="Filter '+kind+' in both dropdowns" aria-label="Filter '+kind+' in both dropdowns" aria-controls="groupA groupB">'+
-      '<button class="compact" id="clearGroups">Clear filter</button><small id="groupCount" role="status"></small></div>';
+      '<button class="compact" id="clearGroups">Clear filter</button><select id="groupOrder" aria-label="Group order">'+
+      (kind==='projects'?'':kind==='sources'?'<option>Source order</option><option>Reverse source order</option>':'<option>Section order</option><option>Reverse section order</option>')+
+      '<option>Name A-Z</option><option>Name Z-A</option><option>Largest first</option><option>Smallest first</option></select><small id="groupCount" role="status"></small></div>';
     at.innerHTML=heading+groupFilter+'<div class="mapControls">'+select(first,'A')+'<button id="swapGroups" aria-label="Swap groups" title="Swap groups"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h15l-4-4M18 14H3l4 4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>'+
       select(second,'B')+'<label>Suggest pairs by<select id="mapRule">'+options+'</select></label></div>'+
       '<div class="mapContext">'+detail+'</div>'+sections+
-      (rankedItems?'<details id="candidates"><summary>Largest matches for A</summary>'+rankedItems+'</details>':'')+
+      (rankedItems?'<details id="candidates"><summary>'+(smallest?'Smallest':'Largest')+' matches for A</summary>'+
+        '<select id="rankOrder" aria-label="Match order"><option>Largest first</option><option>Smallest first</option></select>'+rankedItems+'</details>':'')+
       '<div class="graphGrid"><article class="mapPanel"><div class="row"><div><h2>Conversation map</h2><p id="mapTotals">'+result.shared.length+' shared ID'+(result.shared.length===1?'':'s')+' / '+result.matches.length+' suggested pair'+(result.matches.length===1?'':'s')+'</p></div>'+
       '<div class="mapZoom"><button data-zoom="out" aria-label="Zoom out">-</button><button data-zoom="fit" title="Fit diagram">Fit</button><button data-zoom="in" aria-label="Zoom in">+</button></div></div>'+
       '<div class="mapScroll" id="mapScroll"><div id="mapPlot"></div></div>'+
@@ -213,8 +228,19 @@ const graph=(()=>{
       '<p>Dashed lines are one-to-one suggestions among the remaining records. Equal normalized titles are paired first. Otherwise at least two significant words must match and cover half the distinct words across both titles. Common filler words are ignored. The strongest remaining overlaps are paired first.</p>'+
       '<p>Folder and repository modes pair records with the same recorded value. Ties can have several possible matches. Only one example per conversation is shown. No message bodies are compared. Coverage is not proof of equivalent work.</p></details>'+
       '</article><article class="mapPanel side"><div class="row"><h2>Conversations</h2><span id="mapCount"></span></div>'+
-      '<input type="search" id="mapSearch" placeholder="Find a title, folder or ID" aria-label="Search compared conversations">'+
+      '<div class="mapFilters"><input type="search" id="mapSearch" placeholder="Find a title, folder or ID" aria-label="Search compared conversations">'+
+      '<select id="mapOrder" aria-label="Conversation order"><option>Paired first</option><option>Unpaired first</option>'+$('sort').innerHTML+'</select></div>'+
       '<div class="mapChips" id="mapChips"></div><div id="mapRows"></div></article></div>';
+    $('groupOrder').value=groupOrder[kind];
+    $('groupOrder').onchange=e=>{groupOrder[kind]=e.target.value;filterGroups()};
+    if($('rankOrder')){
+      $('rankOrder').selectedIndex=smallest?1:0;
+      $('rankOrder').onchange=e=>{
+        smallest=!!e.target.selectedIndex;renderGraph();$('candidates').open=true;$('rankOrder').focus();
+      };
+    }
+    $('mapOrder').value=listOrder;
+    $('mapOrder').onchange=e=>{listOrder=e.target.value;drawList();$('mapRows').scrollTop=0};
     $('groupQuery').value=keywords[kind];
     $('groupQuery').oninput=e=>{keywords[kind]=e.target.value;filterGroups()};
     $('clearGroups').onclick=()=>{
@@ -314,11 +340,16 @@ const graph=(()=>{
     $('mapCount').textContent=visible.length+' / '+rows.length;
     for(const el of $('mapPlot').querySelectorAll('[data-node]'))el.classList.toggle('dim',!shown.has(el.dataset.node));
     for(const el of $('mapPlot').querySelectorAll('[data-x]'))el.classList.toggle('dim',!shown.has(el.dataset.x)&&!shown.has(el.dataset.y));
-    visible.sort((a,b)=>Number(lookup.has(b.k))-Number(lookup.has(a.k))||order(a.r,b.r));
+    const sort=recordOrder(listOrder);
+    const rank=item=>lookup.has(item.k)?2:item.side==='shared'?1:0;
+    if(listOrder==='Paired first'||listOrder==='Unpaired first'){
+      const dir=listOrder==='Paired first'?1:-1;
+      visible.sort((a,b)=>dir*(rank(b)-rank(a))||order(a.r,b.r));
+    }else visible.sort((a,b)=>sort(a.r,b.r));
     $('mapRows').innerHTML=visible.map(({k,side,r})=>{
       const m=lookup.get(k);
       return '<button data-conv="'+esc(k)+'"><span class="mark '+side+'">'+(side==='shared'?'AB':side)+'</span><span><b>'+highlightText(r.name,q)+'</b>'+
-        small(r.family+' / '+date(r.updated)+' / '+r.uid.slice(-8))+matchLines(r,q)+(m?'<em>'+esc(m.why+' / '+getName(m.key))+'</em>':'')+'</span></button>';
+        small(r.family+' / '+date(r.updated)+' / '+r.uid.slice(-8)+(listOrder.endsWith(' links')?' / '+knownLinks(r)+' known links':''))+matchLines(r,q)+(m?'<em>'+esc(m.why+' / '+getName(m.key))+'</em>':'')+'</span></button>';
     }).join('')||'<p class="empty">No conversations in this selection.</p>';
     $('mapRows').onpointerover=e=>{const b=e.target.closest('[data-conv]');if(b)highlight(b.dataset.conv)};
     $('mapRows').onpointerleave=()=>highlight(chosen);

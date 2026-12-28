@@ -42,6 +42,10 @@ nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
 .gold{color:#835305;background:#fff0ce}
 .blue{color:#315c8a;background:#e8f0fa}
 #filters{margin:17px 0;flex-wrap:wrap}
+#sortHint{flex-basis:100%;margin:0}
+#preferred{width:100%}
+.inspectLine{margin:14px 0}
+.inspectLine small{margin-top:7px}
 #workspace,#pair{display:grid;grid-template-columns:minmax(0,1.07fr) minmax(0,1fr);align-items:start;gap:18px}
 #results,#detail,article{background:white;border:1px solid var(--line);border-radius:12px;overflow:hidden}
 #list,#detail{overflow-y:auto;max-height:max(435px,calc(100vh - 398px));scrollbar-width:thin}
@@ -113,13 +117,42 @@ dialog p{font-size:13px;margin:12px 0}
 .visibility p{margin:5px 0 9px}
 .whyButton{border:0;background:none;padding:5px;border-radius:6px}
 .whyButton:hover .rating{text-decoration:underline;text-underline-offset:2px}
-.visibility .whyButton{display:flex;justify-content:space-between;align-items:center;width:100%;border-top:1px solid #eef2f2;padding:6px 2px}
+.visibility .whyButton{display:flex;justify-content:space-between;align-items:center;width:100%;margin-top:3px;padding:6px 9px;border-left:3px solid var(--rating-edge);background:var(--rating-bg);color:var(--rating-ink)}
+.visibility .whyButton:hover{box-shadow:inset 0 0 0 1px var(--rating-ink)}
+:is(.whyButton,td):has(.rating.Confirmed){--rating-bg:#c9eddf;--rating-edge:#28886c;--rating-ink:#085744}
+:is(.whyButton,td):has(.rating.Expected){--rating-bg:#d1e7fc;--rating-edge:#5896d1;--rating-ink:#183f69}
+:is(.whyButton,td):has(.rating.Possible){--rating-bg:#ffeac0;--rating-edge:#d69b37;--rating-ink:#714706}
+:is(.whyButton,td):has(.rating.Unknown){--rating-bg:#e7e0f5;--rating-edge:#9882be;--rating-ink:#50466b}
+:is(.whyButton,td):has(.rating.Unavailable){--rating-bg:#e5e9ed;--rating-edge:#94a1ad;--rating-ink:#414e57}
 .rating{display:inline-flex;align-items:center;justify-content:center;min-width:104px;border-radius:6px;font-size:12px;font-weight:620;line-height:23px;padding:1px 9px}
 .Confirmed{background:#08715c;color:white}
-.Expected{background:#e3f0fc;color:#235186}
-.Possible{background:#fff0ce;color:#805100}
-.Unavailable{background:#eff1f3;color:#515d64}
-.Unknown{border:1px dashed #a7b6bd;color:#54636d;line-height:21px}
+.Expected{background:#b7d8f8;color:#153e68}
+.Possible{background:#ffdb90;color:#674000}
+.Unknown{background:#dcd1f1;border:1px dashed #9282b0;color:#483e62;line-height:21px}
+.Unavailable{background:#d4dce3;color:#3b4752}
+#reader{width:min(94vw,860px);max-height:92dvh;padding:20px}
+#reader[open]{display:flex;flex-direction:column;gap:8px}
+#reader h2{max-height:12vh;overflow:auto;font-size:19px}
+#readerId,#messagePage{margin:0}
+.readerTools{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+#destinations{padding-block:5px 12px;border-bottom:1px solid var(--line)}
+#openWeb{color:#175da1;text-decoration:underline;text-underline-offset:3px;padding-left:0;font-weight:600}
+#openWeb:hover{color:#123e6b}
+#openCodex{border-radius:7px;background:var(--teal);color:white;text-decoration:none;font-weight:580}
+#openCodex:hover{background:#05584e}
+#openStatus{margin-top:5px}
+.readerTools>*{max-width:100%;padding:7px 10px;font-size:13px}
+.readerTools input{flex:1 1 145px}
+.readerTools [aria-pressed=true]{color:var(--teal);background:var(--pale);border-color:#7bb6ab}
+#readerStatus{font-size:13px;color:var(--ink);margin:5px 0;font-weight:560}
+#messages{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#messages:not(:empty){min-height:140px}
+.message{padding:15px;background:#f4f6f7;border-radius:10px;margin:0 4px 10px 0;line-height:1.6}
+.message.request{background:#eaf6f3}
+.message b{display:block;font-size:12px;margin-bottom:6px;color:#475e75}
+.message.request b{color:var(--teal)}
+.message div{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:550px){#reader{padding:12px}.readerTools>*{font-size:12px;padding:6px}#reader h2{font-size:16px}}
 .guide{margin-top:16px;font-size:13px}
 #why .box small{white-space:pre-line}
 #whyError{color:#9c351c}
@@ -133,7 +166,8 @@ dialog p{font-size:13px;margin:12px 0}
 #matrix th small{margin:0}
 #matrix td{padding:6px 4px}
 #matrix tbody tr:hover>*{background:#f7faf9}
-#matrix td.focusColumn{background:#f4faf8}
+#matrix td.focusColumn{box-shadow:inset 2px 0 #77afa6,inset -2px 0 #77afa6}
+#matrix tbody td:has(.rating){background:var(--rating-bg);color:var(--rating-ink)}
 #matrix thead .focusColumn{background:#d9f0e9;color:#045b51}
 #matrix .whyButton{width:100%}
 @media(max-width:1020px){

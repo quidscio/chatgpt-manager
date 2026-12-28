@@ -10,11 +10,12 @@ from unittest.mock import patch
 from uuid import uuid4
 import zipfile
 
-from exports import read_export
+from exports import inspect_export, read_export
+from inspection import inspect_session, read_profile
 from inventory import Store, assemble, folder_key, scan_all, scan_wsl
 from settings import ROOT, Settings, load_settings, startup
 from scan import add, local, source
-from manager import Manager
+from manager import Manager, open_chatgpt
 from visibility import APP, CHAT, WEB, WINDOWS, WSL, INTERFACES
 
 
@@ -269,16 +270,149 @@ class Tests(unittest.TestCase):
                     return result
                 good = {"Origin": server.url, "X-Inventory": "1"}
                 self.assertEqual(send("/inventory", "", {})[0], 403)
+                self.assertEqual(send("/open-app", "{}", {})[0], 403)
+                self.assertEqual(send("/open-app", '{"key":"Session/Codex/a"}', good)[0], 400)
                 self.assertEqual(send("/inventory", "", dict(good, Host="other"))[0], 403)
                 self.assertEqual(send("/inventory", "", dict(good, Origin="null"))[0], 403)
                 code, payload = send("/inventory", "", good)
                 self.assertEqual(code, 200)
                 self.assertEqual(payload["totals"]["Session"], 6)
+                request = json.dumps(dict(key="Session/Codex/a", source=0))
+                self.assertEqual(send("/inspect", request, {})[0], 403)
+                self.assertEqual(send("/inspect", request.replace("Codex/a", "Codex/other"), good)[0], 400)
+                self.assertEqual(send("/inspect", request.replace("Session", "Project"), good)[0], 400)
+                export = '[{"id":"c","messages":[{"role":"user","content":"Only in reader"}]}]'
+                check = {**good, "X-File": "conversations.json", "X-Session": "Session/ChatGPT/c"}
+                code, preview = send("/inspect-export", export, check)
+                self.assertEqual((code, preview["messages"][0]["text"]), (200, "Only in reader"))
+                self.assertEqual(send("/inventory", "", good)[1], payload)
                 headers = {**good, "X-File": "conversations.json", "X-Scope": "team"}
                 self.assertIn("error", send("/import", "[", headers)[1])
                 self.assertEqual(store.build(sample())["totals"]["Session"], 6)
             finally:
                 server.shutdown()
+
+    @patch("manager.os.startfile",create=True)
+    @patch("manager.chatgpt_launcher")
+    def test_desktop_target(self, launcher, start):
+        uid = str(uuid4())
+        sources = sample()
+        add(sources[1], "Session", "ChatGPT", uid, "Example", "catalog")
+        add(sources[1], "Session", "ChatGPT", uid + "?redirect=bad", "Invalid", "catalog")
+        inventory = assemble(sources, {})
+        key = "Session/ChatGPT/" + uid
+        for bad in ["Session/Codex/a", "Project/ChatGPT/g-p-t", key+"?redirect=bad",
+                    "Session/ChatGPT/"+str(uuid4()), "Session/ChatGPT/c"]:
+            with self.assertRaises(ValueError):
+                open_chatgpt(inventory, bad)
+        launcher.return_value = None
+        self.assertIn("error", open_chatgpt(inventory, key))
+        start.assert_not_called()
+        launcher.return_value = self.root / "chatgpt-desktop.exe"
+        self.assertTrue(open_chatgpt(inventory, key)["requested"])
+        start.assert_called_once_with(str(launcher.return_value),
+            arguments="--app-uri-handler --single-argument https://chatgpt.com/c/" + uid)
+        start.side_effect = OSError()
+        self.assertIn("error", open_chatgpt(inventory, key))
+
+    def test_history_read_only(self):
+        uid = str(uuid4())
+        home = self.root / "codex"
+        home.mkdir()
+        db = sqlite3.connect(home / "thread_history_1.sqlite")
+        self.addCleanup(db.close)
+        db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE thread_items(thread_id,item_type,item_json,rollout_ordinal,created_at_ms);
+        """)
+        for i, item in enumerate([
+            dict(type="userMessage", content=[dict(type="text", text="Hello"), dict(type="image", text="skip")]),
+            dict(type="agentMessage", text="Checking", phase="commentary"),
+            dict(type="reasoning", text="skip"),
+            dict(type="agentMessage", text="Done", phase="final_answer"),
+            dict(type="commandExecution", text="skip")
+        ]):
+            db.execute("INSERT INTO thread_items VALUES (?,?,?,?,?)", (uid, item["type"], json.dumps(item), i, 1700000000000))
+        db.execute("INSERT INTO thread_items SELECT 'other',item_type,item_json,rollout_ordinal,created_at_ms FROM thread_items")
+        db.commit()
+        def fingerprint():
+            return {f.name:(f.read_bytes(), f.stat().st_mtime_ns) for f in home.iterdir() if f.is_file()}
+        before = fingerprint()
+        scans = sample()
+        add(scans[0], "Session", "Codex", uid, "Example", "threads")
+        settings = Settings(data_dir=self.root, codex_home=home)
+        key = "Session/Codex/" + uid
+        for bad in (1, -1, False, 99):
+            with self.assertRaises(ValueError):
+                inspect_session(scans, settings, key, bad)
+        data = inspect_session(scans, settings, key, 0)
+        self.assertEqual([m["text"] for m in data["messages"]], ["Hello","Checking","Done"])
+        self.assertTrue(data["messages"][1]["update"])
+        sessions = home / "sessions"
+        sessions.mkdir()
+        file = sessions / ("rollout-example-" + uid + ".jsonl")
+        file.write_text(json.dumps(dict(id=uid, timestamp="test")) + "\n" +
+                        json.dumps(dict(type="message", role="user", content="File text")))
+        original = file.read_bytes(), file.stat().st_mtime_ns
+        self.assertTrue(inspect_session(scans, settings, key, 0)["hasHistory"])
+        self.assertEqual(inspect_session(scans, settings, key, 0, True), data)
+        self.assertEqual((file.read_bytes(), file.stat().st_mtime_ns), original)
+        self.assertFalse(read_profile(home, str(uuid4()), self.root)["messages"])
+        self.assertEqual(fingerprint(), before)
+        self.assertEqual(list(self.root.glob("inventory-*")), [])
+
+    def test_rollout(self):
+        uid = str(uuid4())
+        root = self.root / "archived_sessions"
+        root.mkdir()
+        file = root / ("rollout-2026-" + uid + ".jsonl")
+        def write(*items):
+            file.write_text("\n".join(map(json.dumps, items)))
+        def read():
+            return [m["text"] for m in read_profile(self.root, uid)["messages"]]
+        user = dict(type="message", role="user", content=[dict(type="input_text", text="request")])
+        answer = dict(type="message", role="assistant", content=[dict(type="output_text", text="answer")])
+        write(dict(id=str(uuid4()),timestamp="test"), user)
+        self.assertEqual(read(), [])
+        write(dict(id=uid,timestamp="test"), dict(user,content="<environment_context>"), user, answer)
+        self.assertEqual(read(), ["request","answer"])
+        write(dict(type="session_meta",payload=dict(id=uid)),
+              dict(type="response_item",payload=user),
+              dict(type="event_msg",payload=dict(type="user_message",message="request")),
+              dict(type="response_item",payload=dict(answer,recipient="tool")),
+              dict(type="response_item",payload=dict(answer,role="developer")),
+              dict(type="response_item",payload=answer))
+        self.assertEqual(read(), ["request","answer"])
+
+    @patch("inspection.sys.platform", "win32")
+    @patch("inspection.subprocess.run")
+    def test_reader_wsl(self, run):
+        uid = str(uuid4())
+        wsl = source("WSL / test", "/custom profile")
+        wsl.update(platform="wsl", distro="test")
+        add(wsl,"Session","Codex",uid,"Example","header")
+        run.return_value.stdout = b'{"messages":[]}'
+        inspect_session([wsl], Settings(wsl_enabled=True), "Session/Codex/"+uid, 0)
+        self.assertEqual(run.call_args.args[0][-3:], ["--inspect","/custom profile",uid])
+        self.assertEqual(run.call_args.args[0][:3], ["wsl.exe","-d","test"])
+        compile(run.call_args.kwargs["input"], "wsl-reader", "exec")
+
+    def test_export_branch(self):
+        def node(parent, role, text, hidden=False):
+            return dict(parent=parent, message=dict(author=dict(role=role),
+                        content=dict(content_type="text", parts=[text]),
+                        metadata=dict(is_visually_hidden_from_conversation=hidden)))
+        row = dict(id="demo",current_node="4",mapping={
+            "0":node(None,"system","excluded"), "1":node("0","user","hello"),
+            "2":node("1","assistant","other branch"), "3":node("1","assistant","hidden",True),
+            "4":node("3","assistant","reply")})
+        stream = io.BytesIO()
+        with zipfile.ZipFile(stream,"w") as z:
+            z.writestr("codex/threads.json", json.dumps([dict(row,current_node="2")]))
+            z.writestr("conversations-002.json", json.dumps([row]))
+        data = inspect_export(stream,"account.zip","Session/ChatGPT/demo")
+        self.assertEqual([m["text"] for m in data["messages"]], ["hello","reply"])
+        self.assertFalse(inspect_export(stream,"account.zip","Session/ChatGPT/other")["messages"])
 
     def test_local_read_only(self):
         home = self.root

@@ -417,7 +417,7 @@ def local(home, label, include_chat=False, *, platform="windows", scratch=None):
     return results
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and sys.argv[1:2] != ["--inspect"]:
     home = sys.argv[1] if len(sys.argv) > 1 else os.getenv("CODEX_HOME") or Path.home() / ".codex"
     results = local(home, "WSL", platform="wsl")
     results[0]["distro"] = os.getenv("WSL_DISTRO_NAME", "")

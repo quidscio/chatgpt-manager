@@ -2,12 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Project library | ChatGPT &amp; Codex</title>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/compare.css">
 <script defer src="/compare.js"></script>
 <script defer src="/app.js"></script>
+<script defer src="/reader.js"></script>
 </head>
 <body>
 <header>
@@ -45,8 +47,13 @@
       <option>Linked</option><option>Unassigned</option><option value="Unknown">Membership unknown</option>
       <option>Conflict</option><option>Archive unknown</option>
     </select>
-    <select id="sort" aria-label="Sort"><option>Recent first</option><option>Name A-Z</option><option>Fewest links</option></select>
+    <select id="sort" aria-label="Sort">
+      <option>Recent first</option><option>Oldest first</option>
+      <option>Name A-Z</option><option>Name Z-A</option>
+      <option>Fewest links</option><option>Most links</option>
+    </select>
     <span class="spacer"></span><span id="count"></span><button id="csv">Export CSV</button>
+    <small id="sortHint" hidden>Known links count sessions for a project and project IDs for a session. Unknown and Unassigned both have zero known links. Ties sort by name.</small>
   </section>
   <section id="visibilityTools" hidden>
     <div>
@@ -88,6 +95,37 @@
 </form></dialog>
 <dialog id="comparison"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><button class="primary" id="graphPair">Compare conversations</button><div id="pair"></div></dialog>
 <dialog id="conversation" aria-label="Conversation details"><div class="row"><h2>Conversation</h2><button id="exitConversation">Close</button></div><div id="conversationBody"></div></dialog>
+<dialog id="reader" aria-labelledby="readerTitle">
+  <div class="row"><strong class="tag green">Read only</strong><button id="closeReader" autofocus>Close</button></div>
+  <h2 id="readerTitle"></h2><small id="readerId"></small>
+  <section id="destinations" aria-label="Open in another interface">
+    <div class="readerTools">
+      <a id="openWeb" target="_blank" rel="noopener noreferrer" hidden>Open in ChatGPT Web</a>
+      <button id="openApp" hidden>Open in ChatGPT App</button>
+      <a id="openCodex" rel="noreferrer" hidden>Open in Codex App</a>
+    </div>
+    <small id="openStatus" role="status"></small>
+  </section>
+  <div class="readerTools">
+    <select id="readerSource" aria-label="Read from profile"></select>
+    <button id="readAgain">Read profile</button>
+    <button id="readHistory" hidden>Check history database</button>
+    <button id="chooseExport">Inspect export...</button>
+    <input type="file" id="readerFile" accept=".zip,.json,.jsonl" hidden>
+  </div>
+  <small id="readerGuide"></small>
+  <p id="readerStatus" role="status"></p>
+  <div id="readerTools" class="readerTools" hidden>
+    <button id="preview" aria-pressed="true">Preview</button>
+    <button id="allMessages" aria-pressed="false">All messages</button>
+    <select id="messageOrder" aria-label="Message order" hidden><option>Oldest first</option><option>Recent first</option></select>
+    <input type="search" id="findMessage" aria-label="Find in messages" placeholder="Find in messages" autocomplete="off" spellcheck="false">
+  </div>
+  <div id="messages" tabindex="0" aria-label="Conversation text"></div>
+  <div id="messagePager" class="row" hidden>
+    <button id="prevMessages">Previous</button><small id="messagePage"></small><button id="nextMessages">Next</button>
+  </div>
+</dialog>
 <dialog id="visibilityDialog" aria-labelledby="whyTitle">
   <div class="row"><h2 id="whyTitle">Visibility</h2><button id="closeWhy">Close</button></div>
   <div id="why"></div>

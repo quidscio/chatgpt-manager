@@ -1,6 +1,6 @@
 # Project library
 
-Project library is a single-user inventory for ChatGPT and Codex. It reads local metadata and optional account exports. You can search, compare records and save decisions without changing your ChatGPT or Codex data.
+Project library is a single-user inventory for ChatGPT and Codex. It reads local metadata and optional account exports. You can search, compare records, inspect individual conversations on demand and save decisions without changing your ChatGPT or Codex data.
 
 ## Start and stop
 
@@ -53,6 +53,43 @@ Changing `data_dir` selects a different database. It does not migrate saved deci
 5. **Import export** accepts a selected account ZIP or recognized JSON or JSONL file. Use a distinct label per account and workspace. Reusing a label replaces that label's snapshot, including with partial input. Invalid ZIPs, invalid JSON arrays and inputs with no accepted records leave prior data intact. Check **Sources** after import. Local refresh preserves imports. The browser sends the file to this computer's loopback server only.
 6. **Export CSV** downloads all filtered rows across pages, including IDs, sources and decisions. Spreadsheet formula prefixes are quoted defensively. Treat downloads and backups as private.
 
+#### Sort and interpret membership
+
+Inventory can sort the whole result set by activity in either direction, name A-Z or Z-A, or fewest or most known links. This includes mixed **All** results and the visibility matrix. Records with no date appear last in either date order. A project's linked session list follows the Inventory sort.
+
+| Record | What counts as a link |
+| --- | --- |
+| Project | Each distinct session unambiguously assigned to this project. |
+| Session | Each distinct project ID reported for the session. A conflict can name multiple IDs. |
+
+Both **Unknown** and **Unassigned** have zero known project links. **Unknown** means the sources left membership unresolved. **Unassigned** requires explicit evidence of no project. Neither tells you about pins, custom sections, working folders or archive status. **Fewest links** groups zero counts first and breaks ties alphabetically. Use **Membership unknown** to see just the unresolved sessions.
+
+#### Inspect one conversation
+
+1. In **Inventory**, select a session. In **Compare**, select a conversation dot or list entry. Choose **Inspect conversation** in either detail view.
+2. **Preview** shows the first and latest available user requests and the latest assistant reply, or an update if no reply was found. **All messages** shows up to 25 entries per page. Choose oldest or recent first. **Find in messages** searches the loaded conversation across pages. **Preview** clears this search.
+3. For local Codex, choose a profile if more than one was observed. **Read profile** looks for the same ID in current or archived transcript files. If no usable text is found it checks the profile's history database. When a file supplies text and a database exists, **Check history database** lets you inspect that version separately. Counts can differ. **Read profile** returns to the default lookup.
+4. For ChatGPT cache entries and imported metadata, choose **Inspect export...** and select an account ZIP, JSON or JSONL file containing the conversation. This one-time lookup also works for supported Codex exports. It checks product and ID, reads the current branch of a message mapping or a supported messages list, and leaves existing imports unchanged. Choose the matching account and workspace. If you have no export, use **How to reopen** in the details.
+5. Close the reader to clear the displayed messages and return to the same selection. After updating the application, restart the Python server and reload open browser tabs so the scripts and server match.
+
+Only supported user and assistant text appears. Assistant counts include progress updates. Tool records, hidden reasoning, system instructions, image content and attachments are excluded. Files may be incomplete, contain only a header or have a different history from the database. The reader skips unsupported entries and limits a response to 20,000 messages or 12,582,912 text characters. It flags truncation at these limits. Inspection never resumes a session or marks an interface as confirmed.
+
+#### Open the original conversation
+
+Open **Inspect conversation** and choose a destination above the preview. The buttons also work when the local record contains only metadata. No client opens until you choose one.
+
+| Session | Open action |
+| --- | --- |
+| ChatGPT | **Open in ChatGPT Web** is a standard browser link. Click to open a new tab or right-click to copy the address. **Open in ChatGPT App** sends the same conversation ID to the registered Windows desktop launcher when available. |
+| Local Codex on Windows or a native host | **Open in Codex App** uses the [documented local thread link](https://learn.chatgpt.com/docs/app/commands). Accept the browser's app prompt if shown. A local ID alone does not supply a ChatGPT web link. |
+| WSL only, Codex export only or unsupported ID | Use **How to reopen**. The desktop link cannot establish the correct WSL host or local copy. |
+
+The private web address is `https://chatgpt.com/c/<conversation-id>`. The manager appends `?no_universal_links=1` to request that the link stay in the browser. Both destinations refer to the same ChatGPT history in the matching account and workspace. [Codex has separate history](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt). A local Codex thread ID alone cannot establish a ChatGPT web address. Neither action sends a prompt or creates a public share link.
+
+The Windows ChatGPT action uses the `chatgpt-desktop.exe` execution alias and the app's declared `chatgpt.com` URI handler arguments. This behavior was checked against the OpenAI.Codex 26.1218.6710.0 package and may change. If the alias is missing or disabled, the web option remains available.
+
+The destination uses its own signed-in account, workspace and local profile. Check those if a link opens the wrong view. Opening a client can cause normal client activity such as syncing or marking a chat read. The manager cannot confirm what opened. Use the visibility controls separately to record what you actually saw.
+
 ## Compare conversations
 
 Search in Inventory to highlight matching text. A labeled excerpt explains matches in fields such as folders, aliases, notes and linked project names. Select a record to see **Search matches** in its details. Searches ignore capitalization and accept either slash direction in paths.
@@ -71,9 +108,17 @@ Each small dot is one conversation. The center of each envelope is a group label
 
 **Suggest pairs by** controls dashed links between different IDs. **Title similarity** first pairs equal normalized titles with meaningful words. It then pairs titles sharing at least two significant words and at least half of their distinct combined words, taking the strongest matches first. Folder and repository modes use equal normalized working folders or recorded repositories. One example per conversation is shown. Ties may have other plausible matches. The paired filter counts conversations, so one dashed link contributes two rows. **Exact IDs only** turns suggestions off. Coverage shows how many conversations on each side have either an exact match or a suggested partner. No message bodies are compared. High coverage is a reason to inspect the evidence before making a decision. No conversation moves or project changes are executed.
 
+The group dropdowns can be ordered by name or size in either direction. The conversation list can prioritize paired or unpaired entries or use any Inventory sort. Expand **Largest matches for A** to switch between the six largest and six smallest nonzero matches. These controls leave the underlying comparison unchanged.
+
 ## Visibility matrix
 
 Open [Projects](http://127.0.0.1:8765/#visibility-projects) or [Sessions](http://127.0.0.1:8765/#visibility-sessions) while the server is running on its default port. Alternatively select the **Projects** or **Sessions** tab and choose **Visibility matrix** beside **List**. Each row covers one record. The five columns are ChatGPT App, Codex App, ChatGPT Web, Codex CLI (WSL) and Codex CLI (Windows). The two app columns refer to different views of the Windows desktop app. Select any rating for the reason and evidence. The list and comparison panels also show ratings. Select the record name in the matrix to open its details.
+
+In **Where to look**, the entire row takes the rating color. The same color covers the corresponding matrix cell. Green means Confirmed, blue Expected, amber Possible, lavender Unknown and gray Unavailable. Select any row to see the evidence.
+
+**ChatGPT App** and **ChatGPT Web** refer to two ways of accessing the same account's ChatGPT history. The manager has no independent web inventory. Comparing **Windows** with **ChatGPT cache / sidebar and index** compares local Codex sessions with ChatGPT sessions. To see which Windows Codex IDs the desktop indexed, compare **Windows** with **Desktop index / both products** instead. One desktop index can contain both histories.
+
+Ratings describe normal history listings. [OpenAI's desktop guidance](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt) also describes an optional **ChatGPT > Recents > Filter by** setting that can include Codex. Finding a local Codex conversation that way does not establish a ChatGPT Web copy.
 
 | Rating      | Meaning                                                                                      |
 | ----------- | -------------------------------------------------------------------------------------------- |
@@ -105,7 +150,11 @@ The rules follow the [Projects and chats guide](https://learn.chatgpt.com/docs/p
 - exports.py recognizes conversations, chats, projects, project-shaped gizmos and explicitly labeled Codex threads and tasks, including numbered files and common list wrappers. It skips unrecognized ZIP members. A g-p- reference is treated as a project reference. Other template IDs are hints. Unknown filenames and generic task files are excluded. Selected files are limited to 2 GiB, recognized ZIP entries to 4 GiB combined. Large individual JSON records and wrappers have additional parser limits. JSONL can skip malformed rows. No real account export was available for validation.
 - manager.py serves fixed assets and same-origin POST endpoints. Local scan results stay in memory. Decisions, visibility checks, manual entries and imported metadata persist in `manager.sqlite` under the configured data directory. Back up this file after stopping the app. Source IDs that disappear retain their saved decisions for later reappearance.
 
+- inspection.py checks each requested Codex ID against the selected profile's scanned sessions. It verifies the rollout header and restricts file lookup to the configured profile. For each speaker it prefers message events and falls back to response items or older flat messages. The database reader uses a temporary snapshot of `thread_history_1.sqlite` and its WAL, selecting `userMessage` and `agentMessage` from `thread_items` in rollout order by exact thread ID. The history database can be large. Allow enough temporary space for a full copy on the host handling the read.
+
 ## Privacy and limits
+
+Reader text can contain private material. It is displayed as plain text and kept out of Inventory search, CSV, comparisons, decision records and application logs. The manager sends reader responses only over loopback with caching disabled. Closing the dialog releases the reader's message list. This does not guarantee secure erasure of browser memory or temporary files.
 
 The database, private notes and CSV files are not encrypted by this app. Use a trusted local Windows account. Other processes on this computer could access a loopback server. Temporary database copies can contain other columns, and selected export files can include full messages. Copies and upload buffers are removed on normal completion. Abrupt termination can leave temporary data. Avoid sharing the private directory or handoff. Titles can contain excerpts of requests. No conversation bodies are saved as fields. Do not expose this server to a network.
 
@@ -113,6 +162,6 @@ This is a snapshot of recognized local records. There is no live web inventory o
 
 ## Validation
 
-Run `py -3.12 -B -m unittest -v` from the project folder. Some tests open a temporary loopback port. With Node.js installed, run `node --check ui/app.js` and `node --check ui/compare.js`. The optional `py -3.12 -B smoke.py` requires the Python Playwright package and its Chromium browser. Neither Node.js nor Playwright is required to run the library.
+Run `py -3.12 -B -m unittest -v` from the project folder. Some tests open a temporary loopback port. With Node.js installed, run `node --check ui/app.js`, `node --check ui/compare.js` and `node --check ui/reader.js`. The optional `py -3.12 -B smoke.py` requires the Python Playwright package and its Chromium browser. Neither Node.js nor Playwright is required to run the library.
 
 The tests use synthetic data. They cover WSL selection, a live WAL fixture, unchanged source bytes and modification times, repeated imports, conflict handling, persistence, folder equivalence, archive flags, visibility checks, invalid replacement and browser interactions. The optional local investigation notes in `private/FINDINGS.md` are excluded from the repository.

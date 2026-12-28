@@ -1,6 +1,9 @@
 """Optional browser test using installed Playwright and synthetic sources only."""
 import csv
+import json
+import tempfile
 import threading
+from uuid import uuid4
 from pathlib import Path
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
@@ -11,7 +14,8 @@ from scan import add
 from test_manager import sample
 
 store = Store(Path(":memory:"))
-with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0), store) as server:
+with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_value=sample()), Manager(
+        Settings(port=0, codex_home=Path(tmp), data_dir=Path(tmp)), store) as server:
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     with sync_playwright() as pw:
@@ -22,7 +26,44 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         page.goto(server.url)
         el = page.locator
         expect(el("#summary")).to_contain_text("3 projects / 3 sessions")
+        colors = {}
+        def check_highlights(selector):
+            ratings = el(selector).evaluate_all("""els=>els.map(e=>[
+              e.querySelector('.rating').textContent,getComputedStyle(e).backgroundColor,
+              e.tagName==='TD'||e.offsetWidth===e.parentElement.clientWidth
+            ])""")
+            assert ratings
+            for status, color, full in ratings:
+                assert full and color not in ("rgba(0, 0, 0, 0)", "rgb(255, 255, 255)")
+                assert colors.setdefault(status,color)==color
+
         expect(el("#detail .whyButton")).to_have_count(5)
+        check_highlights("#detail .whyButton")
+        el("[data-tab=All]").click()
+        def order(selector):
+            return el(selector).evaluate_all("els=>els.map(e=>e.dataset.id||e.dataset.conv||e.value)")
+        el("#sort").select_option("Name A-Z")
+        names = order(".record")
+        el("#sort").select_option("Name Z-A")
+        assert order(".record") == names[::-1]
+        el("#sort").select_option("Fewest links")
+        assert order(".record")[:2] == ["Session/Codex/b","Project/Codex/p2"]
+        expect(el("#detail")).to_contain_text("do not say whether")
+        el("#sort").select_option("Most links")
+        assert order(".record")[-2:] == ["Session/Codex/b","Project/Codex/p2"]
+        el("#sort").select_option("Oldest first")
+        el("#sort").select_option("Recent first")
+        el('[data-id="Session/ChatGPT/c"]').click()
+        el("#detail [data-inspect]").click()
+        expect(el("#readerStatus")).to_contain_text("Only metadata")
+        text = [{"role":"user","content":"<b>Example</b>"},{"role":"assistant","content":"Reply"}]
+        el("#readerFile").set_input_files(dict(name="conversations.json",mimeType="application/json",
+                                                buffer=json.dumps([dict(id="c",messages=text)]).encode()))
+        expect(el("#messages .message")).to_have_count(2)
+        expect(el(".message.request div")).to_have_text("<b>Example</b>")
+        expect(el(".message.request div b")).to_have_count(0)
+        el("#closeReader").click()
+        expect(el("#messages")).to_be_empty()
         # Inventory selections are independent of the focused detail and survive searches.
         el("#query").fill("WORK")
         expect(el("#list [data-pick]")).to_have_count(2)
@@ -84,6 +125,7 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         expect(el("#count")).to_have_text("0 results")
         el("#rating").select_option("Confirmed")
         expect(cell).to_have_text("Confirmed")
+        check_highlights("#matrix tbody td")
         with page.expect_response("**/refresh"):
             el("#refresh").click()
         expect(el("#refresh")).to_be_enabled()
@@ -102,6 +144,9 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         el("#rating").select_option("")
         el("[data-tab=Session]").click()
         expect(el("#matrix .whyButton")).to_have_count(15)
+        check_highlights("#matrix tbody td")
+        assert set(colors)=={"Confirmed","Expected","Possible","Unknown","Unavailable"}
+        assert len(set(colors.values()))==5
         el('#matrix [data-why="ChatGPT Web"][data-row="Session/Codex/a"]').click()
         expect(el("#why")).to_contain_text("separate history")
         expect(el("#confirmSeen")).to_have_count(0)
@@ -116,6 +161,11 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         el("[data-compare]").first.click()
         expect(el("#pair article")).to_have_count(2)
         el("[data-prefer]").first.click()
+        preferred=el("#preferred").input_value()
+        choices=order("#preferred option")[1:]
+        el("#preferenceOrder").select_option("Name Z-A")
+        assert order("#preferred option")[1:] == choices[::-1]
+        expect(el("#preferred")).to_have_value(preferred)
         el("[name=aliases]").fill("Ridge")
         el("[name=decision]").select_option("Keep")
         el("#save").click()
@@ -137,7 +187,7 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         for _ in range(2):
             el("#import").click()
             el("[name=scope]").fill("demo")
-            el("[type=file]").set_input_files(dict(name="conversations.json",mimeType="application/json",
+            el("#editor [type=file]").set_input_files(dict(name="conversations.json",mimeType="application/json",
                                                    buffer=b'[{"id":"extra","title":"Rain","archived":true}]'))
             el("#save").click()
             expect(el("#editor")).not_to_be_visible()
@@ -168,14 +218,30 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         expect(el("#mapPlot .node")).to_have_count(5)
         expect(el("#mapPlot .pairEdge")).to_have_count(2)
         expect(el("#mapTotals")).to_contain_text("0 shared IDs")
+        choices = order("#groupA option")
+        el("#groupOrder").select_option("Name Z-A")
+        assert order("#groupA option") == choices[::-1]
+        el("#groupOrder").select_option("Name A-Z")
+        el("#mapOrder").select_option("Name A-Z")
+        names = order("#mapRows button")
+        el("#mapOrder").select_option("Name Z-A")
+        assert order("#mapRows button") == names[::-1]
+        el("#mapOrder").select_option("Paired first")
         el("#candidates summary").click()
+        el("#rankOrder").select_option("Smallest first")
+        expect(el("#candidates summary")).to_contain_text("Smallest")
+        el("#rankOrder").select_option("Largest first")
         el("[data-suggest]").first.click()
         expect(el("#mapPlot .pairEdge")).to_have_count(2)
         expect(el(".rel")).to_contain_text("Refers to")
         el("#swapGroups").click()
         expect(el(".rel")).to_contain_text("Referred to by")
         el('[data-node="Session/Codex/a"]').click()
+        check_highlights("#conversationBody .whyButton")
         expect(el("#conversationBody")).to_contain_text("Same normalized title")
+        el("#conversationBody [data-inspect]").click()
+        expect(el("#readerStatus")).to_contain_text("no supported local transcript")
+        el("#closeReader").click()
         el("[data-mate]").click()
         expect(el("#conversationBody .tags")).to_contain_text("ChatGPT")
         el("#exitConversation").click()
@@ -228,6 +294,91 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         el("#filter").select_option("Job prefix")
         expect(el("#count")).to_have_text("1 results")
         expect(el("#list .record")).to_contain_text("job_example")
+        uid = str(uuid4())
+        sessions = Path(tmp)/"sessions"
+        sessions.mkdir()
+        file = sessions/("rollout-2026-"+uid+".jsonl")
+        lines = [dict(type="session_meta",payload=dict(id=uid))]
+        lines.extend(dict(type="event_msg",payload=dict(type="agent_message" if i%2 else "user_message",
+                                                      message="Sample line "+str(i))) for i in range(30))
+        file.write_text("\n".join(map(json.dumps,lines)))
+        with server.lock:
+            add(server.scans[0],"Session","Codex",uid,"Reader example","threads",links=["p1"])
+        el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        el("#query").fill(uid)
+        el("#detail [data-inspect]").click()
+        expect(el("#messages .message")).to_have_count(3)
+        expect(el("#openCodex")).to_have_attribute("href","codex://threads/"+uid)
+        expect(el("#openWeb")).not_to_be_visible()
+        expect(el("#openApp")).not_to_be_visible()
+        expect(el("#messages")).to_contain_text("Latest reply")
+        el("#allMessages").click()
+        expect(el("#messages .message")).to_have_count(25)
+        el("#nextMessages").click()
+        expect(el("#messages .message")).to_have_count(5)
+        el("#messageOrder").select_option("Recent first")
+        expect(el("#messages .message div").first).to_have_text("Sample line 29")
+        el("#findMessage").fill("Line 26")
+        expect(el("#messages .message")).to_have_count(1)
+        assert el("#reader").evaluate("e=>e.scrollWidth <= e.clientWidth")
+        el("#closeReader").focus()  # Escape in a search input can clear the query first.
+        page.keyboard.press("Escape")
+        expect(el("#reader")).not_to_be_visible()
+        expect(el("#messages")).to_be_empty()
+        el("[data-tab=Compare]").click()
+        el('[data-conv="Session/Codex/'+uid+'"]').click()
+        el("#conversationBody [data-inspect]").click()
+        expect(el("#messages .message")).to_have_count(3)
+        expect(el("#openCodex")).to_have_attribute("href","codex://threads/"+uid)
+        el("#closeReader").click()
+        expect(el("#conversation")).to_be_visible()
+        el("#exitConversation").click()
+        # Exercise both ChatGPT actions without launching an app or contacting a site.
+        chat_id = str(uuid4())
+        with server.lock:
+            add(server.scans[1],"Session","ChatGPT",chat_id,"App example","catalog")
+        with patch("manager.chatgpt_launcher",return_value=Path(tmp)/"chatgpt-desktop.exe"), \
+                patch("manager.os.startfile",create=True) as launch:
+            page.goto(server.url+"/")
+            page.reload()
+            expect(el("#refresh")).to_be_enabled()
+            intercepted=[]
+            def fake_web(route):
+                intercepted.append(route.request.url)
+                route.fulfill(status=200,content_type="text/html",body="<title>Web test</title>")
+            page.context.route("https://**/*",fake_web)
+            el("#query").fill(chat_id)
+            el("#detail [data-inspect]").click()
+            expect(el("#openCodex")).not_to_be_visible()
+            expect(el("#openWeb")).to_be_visible()
+            expect(el("#openApp")).to_be_visible()
+            assert not intercepted
+            launch.assert_not_called()
+            target="https://chatgpt.com/c/"+chat_id+"?no_universal_links=1"
+            web=page.get_by_role("link",name="Open in ChatGPT Web")
+            expect(web).to_have_attribute("href",target)
+            expect(web).to_have_attribute("rel","noopener noreferrer")
+            with page.expect_popup() as opened:
+                web.click()
+            expect(opened.value).to_have_url(target)
+            assert intercepted[0]==target and opened.value.evaluate("window.opener===null")
+            opened.value.close()
+            launch.assert_not_called()
+            el("#openApp").click()
+            expect(el("#openStatus")).to_contain_text("Requested ChatGPT App")
+            launch.assert_called_once_with(str(Path(tmp)/"chatgpt-desktop.exe"),
+                arguments="--app-uri-handler --single-argument https://chatgpt.com/c/"+chat_id)
+            el("#closeReader").click()
+            expect(el("#openWeb")).not_to_have_attribute("href",target)
+        # A tab opened against an older server must explain a missing script.
+        page.route("**/reader.js",lambda r:r.fulfill(status=404,body=""))
+        page.goto(server.url+"/")
+        page.reload()
+        expect(el("#refresh")).to_be_enabled()
+        el("#query").fill(uid)
+        el("#detail [data-inspect]").click()
+        expect(el("#detail [role=alert]")).to_contain_text("reload this page")
         assert not errors, errors
         browser.close()
     server.shutdown()

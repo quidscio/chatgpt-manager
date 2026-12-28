@@ -6,6 +6,7 @@ import stat
 import zipfile
 
 from scan import source, add, clean
+from inspection import message, result
 
 def identify(rel):
     parts = rel.replace("\\", "/").lower().split("/")
@@ -101,6 +102,10 @@ def pick(obj, *keys):
     return ""
 
 
+def session_id(r):
+    return pick(r, "thread_id", "threadId", "conversation_id", "conversationId", "task_id", "taskId", "id")
+
+
 def accept(s, r, family, what, file):
     if not isinstance(r, dict):
         return False
@@ -115,7 +120,7 @@ def accept(s, r, family, what, file):
             return False
         add(s, "Project", family, pid, name, file, updated=updated, **scope)
         return True
-    uid = pick(r, "thread_id", "threadId", "conversation_id", "conversationId", "task_id", "taskId", "id")
+    uid = session_id(r)
     if not uid:
         return False
     nested = r.get("project") if isinstance(r.get("project"), dict) else {}
@@ -140,9 +145,26 @@ def accept(s, r, family, what, file):
     return True
 
 
+def visit_files(stream, filename, read):
+    size = 0
+    if filename.lower().endswith(".zip"):
+        with zipfile.ZipFile(stream) as z:
+            for item in z.infolist():
+                spec = identify(item.filename)
+                if spec and not item.is_dir() and not stat.S_ISLNK(item.external_attr >> 16):
+                    size += item.file_size
+                    if size > 4 * 1024**3:
+                        raise ValueError("Recognized files exceed 4 GiB.")
+                    with z.open(item) as raw:
+                        if found := read(raw, spec, item.filename.split("/")[-1]):
+                            return found
+    elif spec := identify(filename):
+        return read(stream, spec, filename)
+
+
 def read_export(stream, filename, scope):
     s = source("Export / " + scope, filename, "Imported")
-    skipped = files = size = 0
+    skipped = files = 0
     families = set()
 
     def read(raw, spec, name):
@@ -155,18 +177,7 @@ def read_export(stream, filename, scope):
                 if not accept(s, r, family, what, name):
                     skipped += 1
 
-    if filename.lower().endswith(".zip"):
-        with zipfile.ZipFile(stream) as z:
-            for item in z.infolist():
-                spec = identify(item.filename)
-                if spec and not item.is_dir() and not stat.S_ISLNK(item.external_attr >> 16):
-                    size += item.file_size
-                    if size > 4 * 1024**3:
-                        raise ValueError("Recognized files exceed 4 GiB.")
-                    with z.open(item) as raw:
-                        read(raw, spec, item.filename.split("/")[-1])
-    elif spec := identify(filename):
-        read(stream, spec, filename)
+    visit_files(stream, filename, read)
     if not s["rows"]:
         raise ValueError("No recognized records. Select an account ZIP or a supported JSON file.")
     s["notes"].append(f"{files} recognized files. {skipped} unsupported records. "
@@ -175,3 +186,48 @@ def read_export(stream, filename, scope):
         s["status"] = "Partial"
         s["notes"].append("Incomplete coverage. Project lists, chats or assignments may be missing.")
     return s
+
+
+def active_messages(row):
+    mapping = row.get("mapping")
+    if not isinstance(mapping, dict):
+        return row["messages"] if isinstance(row.get("messages"), list) else []
+    node = row.get("current_node")
+    branch, seen = [], set()
+    while node:
+        if node in seen or not isinstance(mapping.get(node), dict):
+            raise ValueError("Invalid branch")
+        seen.add(node)
+        branch.append(mapping[node].get("message"))
+        node = mapping[node].get("parent")
+    return reversed(branch)
+
+
+def export_message(m):
+    if not isinstance(m, dict):
+        return None
+    meta = m.get("metadata") or {}
+    if (meta.get("is_visually_hidden_from_conversation") or m.get("recipient") not in (None, "all")
+            or m.get("channel") not in (None, "final", "commentary")):
+        return None
+    role = (m.get("author") or {}).get("role", m.get("role"))
+    return message(role, m.get("content"), m.get("create_time"), m.get("channel"))
+
+
+def inspect_export(stream, filename, key):
+    """One-time lookup by product and session ID. Never import the file."""
+    def read(raw, spec, name):
+        family, what, ext = spec
+        if what in ("projects", "gizmos") or not key.startswith("Session/" + family + "/"):
+            return None
+        with io.TextIOWrapper(raw, encoding="utf-8-sig") as text:
+            for row in entries(text, what, ext):
+                if isinstance(row, dict) and "Session/" + family + "/" + session_id(row) == key:
+                    data = result("Account export / " + name,
+                                  (export_message(m) for m in active_messages(row)))
+                    if not data["messages"]:
+                        data["note"] = "ID found, but no supported text on the active branch."
+                    return data
+
+    return visit_files(stream, filename, read) or result(
+        "Account export", [], "No matching product and conversation ID in recognized files.")
