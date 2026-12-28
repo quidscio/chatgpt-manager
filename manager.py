@@ -58,6 +58,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.host:
             return self.reply(403, {})
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+                 "/compare.js": ("compare.js", "text/javascript"),
+                 "/compare.css": ("compare.css", "text/css"),
                  "/style.css": ("style.css", "text/css")}
         if self.path in files:
             file, mime = files[self.path]

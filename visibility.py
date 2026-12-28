@@ -107,7 +107,7 @@ def assess(record, sources):
             if host or wsl:
                 return unsupported("Web Projects does not list local Codex folders. "
                                    "No linked ChatGPT project ID was found.")
-            return unknown("No local project record or ChatGPT backing was verified for this ID.")
+            return unknown("No local project record or ChatGPT project reference was verified for this ID.")
         if not host:
             if wsl:
                 return estimate("This ID was found in WSL. Desktop access depends on the connected "
@@ -134,7 +134,8 @@ def assess(record, sources):
         return {i: unknown("Manual entry. Its name and folder cannot establish visibility in this interface.")
                 for i in INTERFACES}
 
-    paired = any("Explicit ChatGPT backing" in reasons for reasons in record["related"].values())
+    paired = any("Refers to" in reasons or "Referred to by" in reasons
+                 for reasons in record["related"].values())
     cells = {}
     for interface in INTERFACES:
         if interface in CLI:

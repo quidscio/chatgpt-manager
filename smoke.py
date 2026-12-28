@@ -7,6 +7,7 @@ from playwright.sync_api import sync_playwright, expect
 from inventory import Store
 from settings import Settings
 from manager import Manager
+from scan import add
 from test_manager import sample
 
 store = Store(Path(":memory:"))
@@ -22,6 +23,44 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         el = page.locator
         expect(el("#summary")).to_contain_text("3 projects / 3 sessions")
         expect(el("#detail .whyButton")).to_have_count(5)
+        # Inventory selections are independent of the focused detail and survive searches.
+        el("#query").fill("WORK")
+        expect(el("#list [data-pick]")).to_have_count(2)
+        expect(el('#list [data-id="Project/Codex/p1"] .searchHit strong')).to_have_text("Folder")
+        expect(el('#list [data-id="Project/Codex/p1"] mark')).to_have_text("work")
+        el('#list [data-pick="Project/Codex/p1"]').check()
+        expect(el("#compareSelected")).to_be_disabled()
+        el("#query").fill("atlas")
+        expect(el('#list [data-id="Project/ChatGPT/g-p-t"] mark')).to_have_text("atlas")
+        expect(el('#list [data-id="Session/ChatGPT/c"] .searchHit strong')).to_have_text("Project")
+        el('#list [data-pick="Project/ChatGPT/g-p-t"]').check()
+        expect(el("#compareSelected")).to_be_enabled()
+        el("#query").fill("trail")
+        expect(el('#list [data-pick="Project/Codex/p2"]')).to_be_disabled()
+        el("#matrixView").click()
+        expect(el('#matrix [data-pick]:checked')).to_have_count(2)
+        expect(el('#matrix [data-open="Project/Codex/p1"] mark')).to_have_text("trail")
+        el("#compareSelected").click()
+        expect(el("#groupQuery")).to_have_value("trail")
+        expect(el("#mapPlot .node")).to_have_count(2)
+        expect(el(".rel")).to_contain_text("Refers to")
+        for query, count in (("work", 2),("atlas",1),("no match",0)):
+            el("#groupQuery").fill(query)
+            for group in ("A","B"):
+                expect(el("#group"+group+" option:not([hidden])")).to_have_count(count)
+            expect(el("#mapPlot .node")).to_have_count(2)
+        expect(el("#groupA")).to_be_disabled()
+        el("#clearGroups").click()
+        expect(el("#groupB option")).to_have_count(3)
+        el("#mapSearch").fill("trail")
+        expect(el("#mapRows .searchHit mark").first).to_have_text("trail")
+        el("[data-tab=All]").click()
+        el("[data-remove-pick]").first.click()
+        expect(el("#compareSelected")).to_be_disabled()
+        el("#clearSelection").click()
+        el("#query").fill("")
+        expect(el("#list [data-pick]:checked")).to_have_count(0)
+        el("[data-tab=Project]").click()
         el("#matrixView").click()
         expect(el("#matrix thead th")).to_have_count(6)
         expect(el("#matrix .whyButton")).to_have_count(15)
@@ -112,8 +151,76 @@ with patch("manager.scan_all", return_value=sample()), Manager(Settings(port=0),
         page.goto(server.url+"/#visibility-sessions")
         expect(el("#matrix .whyButton")).to_have_count(20)
         expect(el('[data-tab="Session"]')).to_have_attribute("aria-pressed","true")
+        # Paired titles with distinct IDs must stay separate, even with a project reference.
+        page.set_viewport_size({"width":1360,"height":900})
+        with server.lock:
+            win, chat = server.scans[:2]
+            win["catalogChecked"] = True
+            win["sections"] = [dict(id="demo",name="Work",keys=["Project/Codex/p1"],missing=0),
+                               dict(id="pin",name="Pinned",keys=["Session/Codex/a"],missing=0)]
+            add(chat,"Session","ChatGPT","a","Field notes","test",links=["g-p-t"])
+            add(chat,"Session","ChatGPT","d","Travel lantern notes","test",links=["g-p-t"],
+                folders=["/mnt/c/work/trail"],repository="example.invalid/demo")
+            add(win,"Session","Codex","e","Travel lantern notes checklist","test",links=["p1"],
+                repository="example.invalid/demo")
+        page.goto(server.url+"/#compare")
+        page.reload()
+        expect(el("#mapPlot .node")).to_have_count(5)
+        expect(el("#mapPlot .pairEdge")).to_have_count(2)
+        expect(el("#mapTotals")).to_contain_text("0 shared IDs")
+        el("#candidates summary").click()
+        el("[data-suggest]").first.click()
+        expect(el("#mapPlot .pairEdge")).to_have_count(2)
+        expect(el(".rel")).to_contain_text("Refers to")
+        el("#swapGroups").click()
+        expect(el(".rel")).to_contain_text("Referred to by")
+        el('[data-node="Session/Codex/a"]').click()
+        expect(el("#conversationBody")).to_contain_text("Same normalized title")
+        el("[data-mate]").click()
+        expect(el("#conversationBody .tags")).to_contain_text("ChatGPT")
+        el("#exitConversation").click()
+        for rule in ("folder","repo"):
+            el("#mapRule").select_option(rule)
+            expect(el("#mapPlot .pairEdge")).to_have_count(1)
+        el("#mapRule").select_option("none")
+        expect(el("#mapPlot .pairEdge")).to_have_count(0)
+        el('[data-mode="sources"]').click()
+        el("#groupQuery").fill("Windows")
+        # The two catalog subsets that contain the Windows session match too.
+        expect(el("#groupA option:not([hidden])")).to_have_count(3)
+        expect(el("#groupA option:not([hidden])")).to_have_text([
+            "Windows (3)", "Desktop index / both products (2)", "Desktop index / local Codex (1)"])
+        el("#clearGroups").click()
+        initial_height = el("#mapRows").bounding_box()["height"]
+        page.set_viewport_size({"width":1360,"height":1600})
+        assert el("#mapRows").bounding_box()["height"] > initial_height + 200
+        page.set_viewport_size({"width":1360,"height":900})
+        assert abs(el("#mapRows").bounding_box()["height"] - initial_height) < 2
+        expect(el("#mapPlot .node.shared")).to_have_count(1)
+        el("#groupB").select_option(label="ChatGPT cache / sidebar and index (3)")
+        expect(el("#mapPlot .node.shared")).to_have_count(0)
+        el("#groupB").select_option(label="Desktop index / both products (2)")
+        el('[data-subset="shared"]').click()
+        expect(el("#mapRows button")).to_have_count(1)
+        el("#mapSearch").fill("no result")
+        expect(el("#mapRows button")).to_have_count(0)
+        el('[data-mode="sections"]').click()
+        el("#groupQuery").fill("Pinned")
+        expect(el("#groupB option:not([hidden])")).to_have_count(1)
+        el("#groupB").select_option(label="Pinned (1)")
+        el("#clearGroups").click()
+        expect(el("#mapTotals")).to_contain_text("1 shared ID")
+        expect(el(".sectionMembers")).to_contain_text("North trail")
+        el("[data-zoom=in]").click()
+        expect(el("#mapPlot svg")).to_have_attribute("width","200%")
+        el("[data-zoom=fit]").click()
         page.set_viewport_size({"width":390,"height":844})
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        el('[data-mode="projects"]').click()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        el("#mapRows button").first.click()
+        el("#conversationBody [data-go]").last.click()
+        expect(el('[data-tab="Session"]')).to_have_attribute("aria-pressed","true")
         assert not errors, errors
         browser.close()
     server.shutdown()

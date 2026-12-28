@@ -18,10 +18,11 @@ const sources = r => srcs(r).join(' / ');
 const recent = r => r.last || r.updated;
 const project = r => r.kind==='Project';
 const session = r => r.kind==='Session';
-const labels = {All:'All',Project:'Projects',Session:'Sessions',Review:'Review',Reference:'Reference',Sources:'Sources'};
+const labels = {All:'All',Project:'Projects',Session:'Sessions',Compare:'Compare',Review:'Review',Reference:'Reference',Sources:'Sources'};
 const size = 50;
 let data, byId, rows=[], selected='', page=0, view='Project', mode='', busy=false;
 let matrixMode=false;
+const picked=new Set();
 const meanings={
   Confirmed:'You recorded seeing the item in this interface on the date shown.',
   Expected:'Inferred from local records or normal account sync. The interface has not been checked.',
@@ -76,7 +77,7 @@ function showWhy(key,name){
     const s=data.sources[o.source];
     return s.label+' / Checked '+time(s.checked);
   })).join('\n');
-  const linked=Object.entries(r.related).filter(([,why])=>why.includes('Explicit ChatGPT backing')).map(([id])=>id);
+  const linked=Object.entries(r.related).filter(([,why])=>why.includes('Refers to')||why.includes('Referred to by')).map(([id])=>id);
   const related=c.relatedOnly?'<div class="section"><h3>Check the linked record</h3>'+
     (linked.length?linked.map(id=>'<button class="link" data-linked="'+esc(id)+'">'+esc(getName(id))+
       ' / '+esc(byId.get(id).family)+'</button><code>'+esc(byId.get(id).uid)+'</code>').join(''):
@@ -95,13 +96,13 @@ function showWhy(key,name){
       (confirmed?'':'primary')+'">'+(confirmed?'Clear confirmation':'I saw it here')+'</button></div>');
   $('visibilityDialog').showModal();
 }
-function drawMatrix(subset){
+function drawMatrix(subset,q){
   const focus=$('interface').value;
   const column=name=>name===focus?' class="focusColumn"':'';
   $('matrix').innerHTML=subset.length?'<table aria-label="Visibility matrix"><thead><tr><th scope="col">Record</th>'+
     data.interfaces.map(n=>'<th scope="col"'+column(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+
-    subset.map(r=>'<tr><th scope="row"><button class="link" data-open="'+esc(r.key)+'">'+esc(r.name)+'</button>'+
-      small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+'</th>'+
+    subset.map(r=>'<tr><th scope="row"><div class="matrixTitle">'+pickBox(r)+'<button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button></div>'+
+      small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+matchLines(r,q)+'</th>'+
       (r.kind==='Reference'?'<td colspan="5">Historical name only. No visibility evidence.</td>':
         data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join(''))+'</tr>').join('')+
     '</tbody></table>':'<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
@@ -115,13 +116,96 @@ function getName(id) {return byId.get(id)?.name || id}
 function link(id) {
   return '<button class="link" data-go="'+esc(id)+'">'+esc(getName(id))+'</button>';
 }
-function indexRow(r) {
-  const obs=r.observations;
-  const fields = [r.name,r.uid,r.family,...r.folders,...r.paths,r.review.aliases,r.review.notes,
-    ...obs.flatMap(o=>[o.name,o.account,o.workspace,o.origin,o.repo,o.hint,o.backing,...o.aliases]),
-    ...r.links.flatMap(k=>[getName(k),byId.get(k)?.uid,byId.get(k)?.review.aliases]),...srcs(r)];
-  r.search=fields.join(' ').toLowerCase().replaceAll('\\','/');
+const searchText=value=>value.toLowerCase().replaceAll('\\','/');
+const searchQuery=value=>searchText(value.trim()).replace(/^\/mnt\/([a-z])\//,'$1:/');
+const matchesQuery=(r,q)=>!q||r.fields.some(f=>f.text.includes(q));
+function indexRow(r){
+  const fields=[],seen=new Set();
+  function add(label,...values){
+    for(const value of values){
+      if(!value)continue;
+      const text=searchText(value);
+      if(seen.has(label+'|'+text))continue;
+      seen.add(label+'|'+text);
+      fields.push({label,value,text});
+    }
+  }
+  add('Name',r.name);
+  add('Folder',...r.folders,...r.paths);
+  add('ID',r.uid);
+  add('Product',r.family);
+  add('Alias',r.review.aliases);
+  add('Notes',r.review.notes);
+  for(const o of r.observations){
+    if(o.name!==r.name)add('Source name',o.name);
+    add('Account',o.account);
+    add('Workspace',o.workspace);
+    add('Origin',o.origin);
+    add('Repository',o.repo);
+    add('Unverified ID',o.hint);
+    add('Refers to',o.backing);
+    add('Legacy ID',...o.aliases);
+  }
+  for(const k of r.links){
+    const p=byId.get(k);
+    add('Project',getName(k));
+    add('Project ID',p?.uid);
+    add('Project alias',p?.review.aliases);
+  }
+  add('Source',...srcs(r));
+  r.fields=fields;
 }
+function highlightText(value,q,excerpt=false){
+  if(!q)return esc(value);
+  const text=searchText(value);
+  let start=text.indexOf(q);
+  if(start<0)return esc(value);
+  let pos=excerpt?Math.max(0,start-38):0;
+  const end=excerpt?Math.min(value.length,start+q.length+52):value.length;
+  let html=pos?'...':'';
+  while(start>=0&&start<end){
+    html+=esc(value.slice(pos,start))+'<mark>'+esc(value.slice(start,start+q.length))+'</mark>';
+    pos=start+q.length;
+    start=text.indexOf(q,pos);
+  }
+  return html+esc(value.slice(pos,end))+(end<value.length?'...':'');
+}
+function matchLines(r,q,all=false){
+  if(!q)return '';
+  const hits=r.fields.filter(f=>f.text.includes(q)&&(all||f.label!=='Name'));
+  const lines=all?hits:hits.slice(0,2);
+  return lines.map(f=>'<small class="searchHit"><strong>'+esc(f.label)+'</strong> '+highlightText(f.value,q,true)+'</small>').join('')+
+    (hits.length>lines.length?small('+'+(hits.length-lines.length)+' more in details'):'');
+}
+function pickBox(r){
+  if(!project(r))return '';
+  const label='Select for comparison / '+r.name+' / '+r.family+' / '+r.uid.slice(-8);
+  return '<label class="pickBox" title="'+esc(label)+'"><input type="checkbox" data-pick="'+esc(r.key)+
+    '" aria-label="'+esc(label)+'"></label>';
+}
+function updateSelection(){
+  for(const k of picked)if(byId.get(k)?.kind!=='Project')picked.delete(k);
+  const full=picked.size===2;
+  $('selectionBar').hidden=$('workspace').hidden||(!picked.size&&!rows.some(project));
+  $('compareSelected').disabled=!full;
+  $('clearSelection').hidden=!picked.size;
+  $('selectionNames').innerHTML=Array.from(picked,(k,i)=>{
+    const p=byId.get(k),label=p.name+' / '+p.family+' / '+p.uid.slice(-8);
+    return '<button data-remove-pick="'+esc(k)+'" aria-label="Remove '+esc(label)+'" title="Remove '+esc(label)+'">'+
+      '<b>'+(i?'B':'A')+'</b><span>'+esc(label)+'</span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>';
+  }).join('')+(full?'':small(picked.size?'Select one more project':'Check two projects to compare'));
+  document.querySelectorAll('[data-pick]').forEach(box=>{
+    box.checked=picked.has(box.dataset.pick);
+    box.disabled=full&&!box.checked;
+  });
+}
+$('workspace').onchange=e=>{
+  const box=e.target,key=box.dataset.pick;
+  if(!key)return;
+  if(box.checked&&picked.size<2)picked.add(key);
+  else picked.delete(key);
+  updateSelection();
+};
 async function load(action,body='',headers={}) {
   if (busy) return;
   busy=true;
@@ -183,7 +267,7 @@ function check(r) {
   if(f==='Reviewed') return !!r.review.decision;
   if(f==='Shared folder')return Object.values(r.related).flat().includes('Shared folder');
   if(f==='Similar names')return Object.values(r.related).flat().some(s=>s==='Same name'||s==='Similar name');
-  if(f==='Explicit backing')return Object.values(r.related).flat().includes('Explicit ChatGPT backing');
+  if(['Refers to','Referred to by'].includes(f))return Object.values(r.related).flat().includes(f);
   if(f==='Archive unknown') return session(r) && r.archive==='Unknown';
   return !f || r.flags.includes(f) || (session(r) && (f===r.state || (f!=='Unknown' && f===r.archive)));
 }
@@ -192,19 +276,22 @@ function inTab(r,t) {
 }
 function render() {
   if(!data)return;
-  const q=$('query').value.trim().toLowerCase().replaceAll('\\','/').replace(/^\/mnt\/([a-z])\//,'$1:/');
-  const found=data.items.filter(r=>r.search.includes(q) && check(r));
+  const q=searchQuery($('query').value);
+  const found=data.items.filter(r=>matchesQuery(r,q) && check(r));
   $('nav').innerHTML=Object.entries(labels).map(([t,l])=>
     '<button data-tab="'+t+'" class="'+(view===t?'current':'')+'" aria-pressed="'+(view===t)+'">'+esc(l)+
-    (t==='Sources'?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>')+'</button>').join('');
-  $('workspace').hidden=$('filters').hidden=view==='Sources';
-  $('views').hidden=!data.interfaces || view==='Sources' || view==='Reference';
+    (['Sources','Compare'].includes(t)?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>')+'</button>').join('');
+  $('explore').hidden=view!=='Compare';
+  $('searchbar').hidden=view==='Compare';
+  $('selectionBar').hidden=$('workspace').hidden=$('filters').hidden=['Sources','Compare'].includes(view);
+  $('views').hidden=!data.interfaces || ['Sources','Compare','Reference'].includes(view);
   $('listView').setAttribute('aria-pressed',!matrixMode);
   $('matrixView').setAttribute('aria-pressed',matrixMode);
   $('visibilityTools').hidden=$('matrix').hidden=!matrixMode;
   $('workspace').classList.toggle('matrixMode',matrixMode);
   $('list').hidden=$('detail').hidden=matrixMode;
   $('sources').hidden=view!=='Sources';
+  if(view==='Compare'){graph.render();return}
   if(view==='Sources'){showSources();return}
   rows=found.filter(r=>inTab(r,view));
   rows.sort((a,b)=>{
@@ -220,14 +307,15 @@ function render() {
   const subset=rows.slice(page*size,page*size+size);
   if(!subset.some(r=>r.key===selected))selected=subset[0]?.key;
   $('pager').innerHTML='<button data-step="-1" '+(!page?'disabled':'')+'>Previous</button>Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/size))+'<button data-step="1" '+((page+1)*size>=rows.length?'disabled':'')+'>Next</button>';
-  if(matrixMode){drawMatrix(subset);return}
+  if(matrixMode){drawMatrix(subset,q);updateSelection();return}
   $('list').innerHTML=subset.map(r=>{
     const info=project(r)?r.linked.length+' linked':session(r)?r.state:'Reference';
     const line=[r.family,sources(r),session(r)?r.links.map(getName).join(', '):r.flags.join(' / ')].filter(Boolean).join(' / ');
-    return '<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
-      '<span class="text"><b>'+esc(r.name)+'</b>'+small(line)+'</span><span class="end">'+
-      esc(r.review.decision || info)+small(r.kind==='Reference'?data.sources[r.observations[0].source].referenceDate:date(recent(r)))+'</span></button>';
+    return '<div class="resultRow">'+pickBox(r)+'<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
+      '<span class="text"><b>'+highlightText(r.name,q)+'</b>'+small(line)+matchLines(r,q)+'</span><span class="end">'+
+      esc(r.review.decision || info)+small(r.kind==='Reference'?data.sources[r.observations[0].source].referenceDate:date(recent(r)))+'</span></button></div>';
   }).join('') || '<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
+  updateSelection();
   detail();
 }
 function evidence(r) {
@@ -235,7 +323,7 @@ function evidence(r) {
     const s=data.sources[o.source];
     const lines=[o.via,o.name!==r.name?o.name:'',o.origin,o.account?'Account '+o.account:'',
       o.workspace?'Workspace '+o.workspace:'',o.repo?'Repository '+o.repo:'',o.hint?'Unverified '+o.hint:'',
-      ...o.aliases.map(a=>'Legacy ID '+a),o.backing?'ChatGPT backing '+o.backing:'',
+      ...o.aliases.map(a=>'Legacy ID '+a),o.backing?'Refers to ChatGPT project '+o.backing:'',
       ...o.links.map(k=>'Project '+k),o.unassigned?'Explicitly unassigned':'',
       o.archived===null?'':o.archived?'Archived':'Active',o.updated?'Updated '+time(o.updated):''];
     return '<div class="box"><b>'+esc(s.label)+'</b>'+small(s.status+' / Checked '+time(s.checked))+
@@ -267,7 +355,9 @@ function detail() {
   const related=Object.entries(r.related).map(([id,why])=>
     '<div class="row match"><div>'+link(id)+small(byId.get(id).family+' / '+why.join(' / '))+'</div><button data-compare="'+esc(id)+'">Compare</button></div>').join('');
   const linked=r.linked.slice().sort((a,b)=>byId.get(b).updated.localeCompare(byId.get(a).updated));
-  $('detail').innerHTML=summary(r)+
+  const matches=matchLines(r,searchQuery($('query').value),true);
+  $('detail').innerHTML=summary(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
+    (project(r)?'<button class="compact graphStart" data-map="'+esc(r.key)+'">Compare conversations</button>':'')+
     '<div class="section row"><div>'+esc(sources(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
     visibilitySummary(r)+
     (r.links.length?'<h3>'+r.state+' project IDs</h3>'+r.links.map(link).join(''):'')+
@@ -280,16 +370,18 @@ function detail() {
 }
 function drawComparison(other){
   $('comparison').dataset.other=other;
+  $('graphPair').hidden=![selected,other].every(id=>project(byId.get(id)));
   $('pair').innerHTML=[selected,other].map(id=>{
     const r=byId.get(id);
-    return '<article>'+summary(r)+(project(r)?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+evidence(r)+'</article>';
+    const why=r.related[id===selected?other:selected]||[];
+    return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(project(r)?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+evidence(r)+'</article>';
   }).join('');
 }
 function showSources(){
   const cols=['Project','Session','Linked','Unassigned','Unknown','Conflict','archiveArchived','archiveUnknown','archiveConflict'];
   const tableRow=(s,name)=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+
     (['Unavailable','Skipped','Unsupported','Historical'].includes(s.status)?'-':s[c])+'</td>').join('')+'</tr>';
-  $('sources').innerHTML='<article><h2>Source coverage</h2><p>Counts include observed records only. Web and desktop can overlap. The combined total counts each product and ID once.</p>'+
+  $('sources').innerHTML='<article><div class="row"><h2>Source coverage</h2><button data-map-sources>Compare sources</button></div><p>Counts include observed records only. Web and desktop can overlap. The combined total counts each product and ID once.</p>'+
     '<div class="scroll"><table><thead><tr><th>Source</th><th>Projects</th><th>Sessions</th><th>Linked</th><th>Unassigned</th><th>Unknown link</th><th>Conflict</th><th>Archived</th><th>Archive unknown</th><th>Archive conflict</th></tr></thead><tbody>'+
     data.sources.map(s=>tableRow(s,s.label)).join('')+tableRow(data.totals,'Distinct total')+'</tbody></table></div>'+
     '<p>No live web access. Archived counts are lower bounds. A dash means coverage is unavailable or excluded.</p></article>'+
@@ -356,23 +448,31 @@ for(const id of ['src','filter','sort','interface','rating'])$(id).onchange=()=>
   page=0;selected='';
   const f=$('filter').value;
   if(id==='filter' && ['Active','Archived','Unassigned','Linked','Unknown','Archive unknown','Conflict'].includes(f))view='Session';
-  if(id==='filter' && ['Low count','Shared folder','Explicit backing'].includes(f))view='Project';
+  if(id==='filter' && ['Low count','Shared folder','Refers to','Referred to by'].includes(f))view='Project';
   render();
 };
-document.onkeydown=e=>{if(e.key==='/'&&!document.querySelector('dialog[open]')&&document.activeElement!==$('query')){e.preventDefault();$('query').focus()}};
+document.onkeydown=e=>{if(e.key==='/'&&!document.querySelector('dialog[open]')&&!e.target.matches('input,select,textarea')){e.preventDefault();$(view==='Compare'?'groupQuery':'query')?.focus()}};
 document.onclick=e=>{
   const b=e.target.closest('button');
   if(!b || busy)return;
   const d=b.dataset;
+  if(d.removePick||b.id==='clearSelection'){
+    if(d.removePick)picked.delete(d.removePick);else picked.clear();
+    updateSelection();return;
+  }
+  if(b.id==='compareSelected'||(d.tab==='Compare'&&(picked.size||$('query').value.trim()))){
+    graph.open('projects',...picked);return;
+  }
   if(d.tab){
     view=d.tab;page=0;selected='';
-    if(['Reference','Sources'].includes(view))matrixMode=false;
+    if(['Reference','Sources','Compare'].includes(view))matrixMode=false;
     render();
   }
   if(b.id==='matrixView'){matrixMode=true;render()}
   if(d.linked){
     $('visibilityDialog').close();
     if($('comparison').open)$('comparison').close();
+    $('conversation').close();
     matrixMode=false;
   }
   if(b.id==='listView'||d.open){
@@ -398,6 +498,7 @@ document.onclick=e=>{
   if('reset' in d){clearFilters();view='All';render()}
   if(d.go||d.linked){
     const key=d.go||d.linked;
+    $('conversation').close();
     clearFilters();selected=key;view=byId.get(key).kind;
     render();page=Math.floor(rows.findIndex(r=>r.key===key)/size);selected=key;render();
     document.querySelector('.selected')?.scrollIntoView({block:'nearest'});
@@ -406,6 +507,12 @@ document.onclick=e=>{
     drawComparison(d.compare);
     $('comparison').showModal();
   }
+  if(d.map||b.id==='graphPair'){
+    $('comparison').close();
+    graph.open('projects',d.map||selected,d.map?'':$('comparison').dataset.other);
+  }
+  if('mapSources' in d)graph.open('sources');
+  if(b.id==='exitConversation')$('conversation').close();
   if(d.prefer){$('comparison').close();edit('review',d.prefer)}
   if(b.id==='close')$('comparison').close();
   if(b.id==='cancel')$('editor').close();
@@ -415,6 +522,8 @@ document.onclick=e=>{
   if(b.id==='csv')csv();
 };
 function openMatrixLink(){
+  const group={'#compare':'projects','#compare-sources':'sources','#compare-sections':'sections'}[location.hash];
+  if(group){graph.open(group);return}
   const tab={'#visibility-projects':'Project','#visibility-sessions':'Session'}[location.hash];
   if(!tab)return;
   clearFilters();

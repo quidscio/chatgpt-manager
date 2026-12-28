@@ -120,6 +120,7 @@ def rows(db, table, fields, required="id"):
 SETTINGS = ("local-projects", "app-server-project-id-by-legacy-project-id-by-host",
             "thread-project-assignments", "projectless-thread-ids",
             "chatgpt-sidebar-state-v2", "chatgpt-sidebar-state-v1")
+SECTION_KEYS = ("sidebar-custom-sections-v3", "pinned-project-ids", "pinned-thread-ids")
 
 
 def desktop(home, s, scratch):
@@ -127,8 +128,15 @@ def desktop(home, s, scratch):
     if file.is_file():
         data = {}
         with snapshot(file, scratch) as db:
+            keys = SETTINGS + SECTION_KEYS
             for key, val in db.execute("SELECT key,value FROM settings WHERE key IN ("
-                                       + ",".join("?" for _ in SETTINGS) + ")", SETTINGS):
+                                       + ",".join("?" for _ in keys) + ")", keys):
+                if key in SECTION_KEYS:
+                    try:
+                        data[key] = json.loads(val)
+                    except (ValueError, TypeError):
+                        s["notes"].append("Unreadable desktop section settings.")
+                    continue
                 if key in data:
                     raise ValueError("Ambiguous settings scope")
                 data[key] = json.loads(val)
@@ -142,6 +150,40 @@ def desktop(home, s, scratch):
     return {}, ""
 
 
+def sidebar_groups(settings, windows, cache):
+    """Resolve only known sidebar keys. Section placement never assigns a project."""
+    known, pins = {}, set()
+    for s in (windows, cache):
+        for row in s["rows"]:
+            if row["kind"] == "Project" and not row["desktop"]:
+                continue
+            product = row["family"].lower()
+            prefix = product + (":project:" if row["kind"] == "Project" else ":thread:")
+            key = "/".join((row["kind"], row["family"], row["uid"]))
+            for uid in [row["uid"], *row["aliases"]]:
+                known[prefix + uid] = key
+                if prefix == "codex:thread:":
+                    known[prefix + "local:" + uid] = key
+            if row["desktop"] == "pinned" or row.get("pinned"):
+                pins.add(key)
+
+    for setting, prefix in (("pinned-project-ids", "codex:project:"),
+                            ("pinned-thread-ids", "codex:thread:")):
+        for uid in settings.get(setting, []):
+            if prefix + uid in known:
+                pins.add(known[prefix + uid])
+    groups = []
+    for scope, sidebar in settings.get(SECTION_KEYS[0], {}).items():
+        for section in sidebar["sections"]:
+            keys = set(section["itemKeys"])
+            groups.append(dict(id=scope + "/" + section["id"], name=section["name"],
+                               keys=sorted({known[k] for k in keys if k in known}),
+                               missing=len(keys - known.keys())))
+    if pins:
+        groups.append(dict(id="pinned", name="Pinned", keys=sorted(pins), missing=0))
+    windows["sections"] = groups
+
+
 def chatgpt(home, settings, windows, scratch):
     s = source("ChatGPT cache", home / "sqlite/codex.db", "Partial")
     s["platform"] = "chatgpt"
@@ -151,9 +193,13 @@ def chatgpt(home, settings, windows, scratch):
     version = next((k for k in SETTINGS[-2:] if k in settings), None)
     if version:
         for account, data in settings[version].items():
-            for p in data.get("projects", []) + [i["project"] for i in data.get("pinnedProjects", [])]:
+            pinned = [i["project"] for i in data.get("pinnedProjects", [])]
+            pinned_ids = {p["id"] for p in pinned}
+            for p in data.get("projects", []) + pinned:
                 add(s, "Project", "ChatGPT", p["id"], p["name"], version,
                     account=account, updated=p.get("updatedAt"), desktop="sidebar")
+                if p["id"] in pinned_ids:
+                    s["rows"][-1]["pinned"] = True
             for item in data.get("pinnedConversations", []):
                 t = item["conversation"]
                 add(s, "Session", "ChatGPT", t["id"], t.get("title"), version + " pinned",
@@ -167,11 +213,14 @@ def chatgpt(home, settings, windows, scratch):
             # second source of Codex sessions or a guarantee of UI visibility.
             catalog = {r[0] for r in db.execute(
                 """SELECT thread_id FROM local_thread_catalog
-                   WHERE source_kind IN ('cli','vscode') AND missing_candidate=0""")}
+                   WHERE source_kind IN ('cli','vscode') AND missing_candidate=0
+                   AND (host_id='local' OR host_id IS NULL)""")}
             windows["catalogChecked"] = True
             for row in windows["rows"]:
                 if row["kind"] == "Session" and row["uid"] in catalog:
                     row["desktop"] = "catalog"
+            windows["unmatchedCatalog"] = len(catalog - {
+                r["uid"] for r in windows["rows"] if r["kind"] == "Session"})
             missing = 0
             for t in db.execute("""SELECT thread_id, display_title, source_updated_at, project_id,
                                     host_id, missing_candidate FROM local_thread_catalog
@@ -190,6 +239,10 @@ def chatgpt(home, settings, windows, scratch):
             s["notes"].append(f"Excluded {missing} rows marked missing_candidate.")
     except (sqlite3.Error, OSError):
         s["notes"].append("Local chat catalog unavailable or schema changed.")
+    try:
+        sidebar_groups(settings, windows, s)
+    except (TypeError, KeyError, ValueError, AttributeError):
+        windows["notes"].append("Desktop sidebar sections unavailable or schema changed.")
     if not s["rows"]:
         s["status"] = "Unavailable"
     freshness(s, home / "sqlite/codex.db")
@@ -315,7 +368,7 @@ def local(home, label, include_chat=False, *, platform="windows", scratch=None):
                 if v:
                     backing = json.loads(v) if isinstance(v, str) else v
             except errors:
-                s["notes"].append("Unable to read project backing metadata.")
+                s["notes"].append("Unable to read the ChatGPT project reference.")
         add(s, "Project", "Codex", pid, p["name"], "projects / project_roots" if "id" in p else via,
             folders=p["roots"], aliases=p["aliases"], updated=p.get("updated_at_ms"),
             backing=backing.get("projectId"), account=backing.get("accountId"),
@@ -351,6 +404,8 @@ def local(home, label, include_chat=False, *, platform="windows", scratch=None):
             updated=t.get("updated_at_ms") or t.get("updated_at") or t.get("created_at"),
             repository=t.get("git_origin_url"), links=links, unassigned=uid in projectless,
             archived=None if arc is None else bool(arc))
+        if t.get("source") in ("cli", "vscode"):
+            s["rows"][-1]["sourceKind"] = t["source"]
     if not s["rows"] and not candidates:
         s["status"] = "Unavailable"
     results = [s]

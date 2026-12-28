@@ -52,6 +52,27 @@ nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
 .record .text{flex:1;min-width:0}
 .record .text b,.record small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .record .end{font-size:12px;text-align:right;font-weight:500}
+.resultRow,.matrixTitle,.pickBox,#selectionBar,#selectionNames,#selectionNames button{display:flex;align-items:center}
+.resultRow{border-bottom:1px solid #e9eeee}
+.resultRow .record{border-bottom:0;flex:1;min-width:0}
+.resultRow:has(.selected){background:#e8f5f1}
+.pickBox{margin:0;padding:10px 5px 10px 13px;align-self:stretch;cursor:pointer}
+.pickBox input{width:17px;height:17px;margin:0;cursor:pointer;accent-color:var(--teal)}
+.pickBox input:disabled{cursor:default}
+.matrixTitle .pickBox{padding:5px 9px 5px 0}
+#selectionBar{justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+#selectionBar:has([data-remove-pick]){background:#e3f2ed;padding:9px 12px;border-radius:9px}
+#selectionBar small{margin:0;font-size:13px}
+#selectionBar button{padding:6px 10px}
+#selectionNames{flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 360px}
+#selectionNames button{gap:8px;font-size:12px;max-width:100%}
+#selectionNames span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:320px}
+#selectionNames svg{flex:none}
+#selectionNames b{color:var(--teal)}
+mark{background:#ffdf8c;color:#402e08;border-radius:2px}
+.record .searchHit,.record .text b:has(mark),.searchHit{white-space:normal;overflow-wrap:anywhere}
+.searchHit strong{color:#345359;margin-right:4px}
+#mapRows button b:has(mark){display:block}
 .icon{display:grid;place-items:center;width:34px;height:34px;border-radius:9px;color:var(--teal);background:#dff2ec;flex-shrink:0}
 .icon.codex{color:#365a91;background:#e7eefb}
 .icon.historical{background:#f5eee0;color:#795622}

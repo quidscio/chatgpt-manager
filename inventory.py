@@ -205,7 +205,8 @@ def assemble(sources, reviews, checks=None):
         for b in unique(x["backing"] for x in p["observations"]):
             other = items.get(key("Project", "ChatGPT", b))
             if other:
-                relate(p, other, "Explicit ChatGPT backing")
+                p["related"].setdefault(other["key"], []).append("Refers to")
+                other["related"].setdefault(p["key"], []).append("Referred to by")
     candidates = [x for x in items.values() if x["kind"] != "Session"]
     for a, b in combinations(candidates, 2):
         if set(a["paths"]).intersection(b["paths"]):

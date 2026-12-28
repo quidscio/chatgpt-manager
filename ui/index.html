@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Project library | ChatGPT &amp; Codex</title>
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/compare.css">
+<script defer src="/compare.js"></script>
 <script defer src="/app.js"></script>
 </head>
 <body>
@@ -37,7 +39,7 @@
     <select id="filter" aria-label="Filter">
       <option value="">All records</option>
       <option>Job prefix</option><option>Overlap</option><option>Shared folder</option>
-      <option>Similar names</option><option>Explicit backing</option>
+      <option>Similar names</option><option>Refers to</option><option>Referred to by</option>
       <option value="Low count">0 or 1 linked session</option>
       <option>Reviewed</option><option>Archived</option><option>Active</option>
       <option>Linked</option><option>Unassigned</option><option value="Unknown">Membership unknown</option>
@@ -61,6 +63,13 @@
       <button id="legend">Rating guide</button>
     </div>
   </section>
+  <section id="selectionBar" aria-label="Project comparison" hidden>
+    <div id="selectionNames" aria-live="polite"></div>
+    <div class="actions">
+      <button id="clearSelection" hidden>Clear selection</button>
+      <button id="compareSelected" class="primary" disabled>Compare selected</button>
+    </div>
+  </section>
   <div id="workspace" hidden>
     <section id="results">
       <div id="list"></div>
@@ -70,13 +79,15 @@
     <section id="detail" aria-label="Selected record"></section>
   </div>
   <section id="sources" hidden></section>
+  <section id="explore" hidden aria-label="Conversation comparison"></section>
 </main>
 <dialog id="editor"><form id="form">
   <div class="row"><h2 id="heading"></h2><button type="button" id="cancel">Close</button></div>
   <div id="fields"></div>
   <p id="error" role="alert"></p><button class="primary" id="save">Save locally</button>
 </form></dialog>
-<dialog id="comparison"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><div id="pair"></div></dialog>
+<dialog id="comparison"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><button class="primary" id="graphPair">Compare conversations</button><div id="pair"></div></dialog>
+<dialog id="conversation" aria-label="Conversation details"><div class="row"><h2>Conversation</h2><button id="exitConversation">Close</button></div><div id="conversationBody"></div></dialog>
 <dialog id="visibilityDialog" aria-labelledby="whyTitle">
   <div class="row"><h2 id="whyTitle">Visibility</h2><button id="closeWhy">Close</button></div>
   <div id="why"></div>

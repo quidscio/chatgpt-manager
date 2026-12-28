@@ -139,7 +139,9 @@ class Tests(unittest.TestCase):
         self.assertFalse(b["linked"])
         self.assertEqual(a["last"], t["updated"])
         self.assertIn("Shared folder", a["related"][b["key"]])
-        self.assertIn("Explicit ChatGPT backing", a["related"]["Project/ChatGPT/g-p-t"])
+        self.assertIn("Refers to", a["related"]["Project/ChatGPT/g-p-t"])
+        reverse = next(r for r in d["items"] if r["key"] == "Project/ChatGPT/g-p-t")
+        self.assertEqual(reverse["related"][a["key"]], ["Referred to by"])
         self.assertEqual(u["state"], "Unknown")
         self.assertEqual(len(u["hints"]), 2)
 
@@ -310,7 +312,11 @@ class Tests(unittest.TestCase):
         for k, v in {"local-projects":{"old":{"name":"Example"}},
                      "app-server-project-id-by-legacy-project-id-by-host":{"host":{"old":"new"}},
                      "thread-project-assignments":{"t":{"projectId":"old"}},
-                     "projectless-thread-ids":["u"]}.items():
+                     "projectless-thread-ids":["u"],
+                     "sidebar-custom-sections-v3":{"account":{"sections":[dict(
+                         id="custom",name="Demo",itemKeys=["codex:project:old",
+                            "codex:thread:local:u","codex:thread:remote:t","chatgpt:project:missing"])]}},
+                     "pinned-thread-ids":["t"]}.items():
             g.execute("INSERT INTO settings VALUES (?,?)", (k, json.dumps(v)))
         g.commit()
         g.close()
@@ -337,6 +343,12 @@ class Tests(unittest.TestCase):
             self.assertEqual(result["totals"]["Unassigned"], 1)
             self.assertEqual(result["totals"]["archiveArchived"], 2)
             self.assertEqual(result["totals"]["Linked"], 1)
+            groups = result["sources"][0]["sections"]
+            self.assertEqual(groups[0]["keys"], ["Project/Codex/new", "Session/Codex/u"])
+            self.assertEqual(groups[0]["missing"], 2)
+            self.assertEqual(groups[1]["keys"], ["Session/Codex/t"])
+            self.assertEqual(result["sources"][0]["unmatchedCatalog"], 1)
+            self.assertEqual(next(r for r in result["items"] if r["uid"] == "t")["observations"][0]["sourceKind"], "cli")
             self.assertNotIn("private body", json.dumps(result))
             self.assertIn("example.invalid/work.git", json.dumps(result))
             self.assertNotIn(marker, json.dumps(result))
