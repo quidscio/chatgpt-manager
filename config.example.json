@@ -1,0 +1,11 @@
+{
+  "port": 8765,
+  "open_browser": true,
+  "data_dir": "private",
+  "codex_home": null,
+  "wsl_enabled": true,
+  "wsl_distro": null,
+  "wsl_home": null,
+  "reference_file": null,
+  "reference_date": null
+}

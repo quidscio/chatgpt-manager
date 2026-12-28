@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project library | ChatGPT &amp; Codex</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 32 32" width="30" height="30" aria-hidden="true"><path d="M3 9 16 3 29 9 16 15Z M3 16 16 22 29 16 M3 23 16 29 29 23" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/></svg>Project library</div>
+  <span class="sub">ChatGPT &amp; Codex</span>
+  <span class="spacer"></span><span class="private">Local only</span>
+  <button id="refresh">Refresh local</button><button id="import">Import export</button>
+</header>
+<main>
+  <section class="top">
+    <div><h1>Inventory</h1><p id="summary">Checking local sources...</p></div>
+    <div class="actions">
+      <div id="views" role="group" aria-label="View" hidden>
+        <button id="listView" aria-pressed="true">List</button>
+        <button id="matrixView" aria-pressed="false">Visibility matrix</button>
+      </div>
+      <button id="manual" class="primary">+ Add project</button>
+    </div>
+  </section>
+  <div id="status" role="status"></div>
+  <div id="searchbar">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></g></svg>
+    <input type="search" id="query" aria-label="Search all records" placeholder="Search all projects, sessions, folders, repositories and IDs">
+    <kbd>/</kbd>
+  </div>
+  <nav id="nav" aria-label="Inventory"></nav>
+  <section id="filters" hidden>
+    <select id="src" aria-label="Source"></select>
+    <select id="filter" aria-label="Filter">
+      <option value="">All records</option>
+      <option>Job prefix</option><option>Overlap</option><option>Shared folder</option>
+      <option>Similar names</option><option>Explicit backing</option>
+      <option value="Low count">0 or 1 linked session</option>
+      <option>Reviewed</option><option>Archived</option><option>Active</option>
+      <option>Linked</option><option>Unassigned</option><option value="Unknown">Membership unknown</option>
+      <option>Conflict</option><option>Archive unknown</option>
+    </select>
+    <select id="sort" aria-label="Sort"><option>Recent first</option><option>Name A-Z</option><option>Fewest links</option></select>
+    <span class="spacer"></span><span id="count"></span><button id="csv">Export CSV</button>
+  </section>
+  <section id="visibilityTools" hidden>
+    <div>
+      <b>Where to look</b>
+      <p>Choose a rating for the evidence. Only your dated checks count as Confirmed.</p>
+    </div>
+    <div class="actions">
+      <select id="interface" aria-label="Interface"></select>
+      <select id="rating" aria-label="Visibility rating">
+        <option value="">All ratings</option>
+        <option>Confirmed</option><option>Expected</option><option>Possible</option>
+        <option>Unavailable</option><option>Unknown</option>
+      </select>
+      <button id="legend">Rating guide</button>
+    </div>
+  </section>
+  <div id="workspace" hidden>
+    <section id="results">
+      <div id="list"></div>
+      <div id="matrix" class="scroll" hidden></div>
+      <div id="pager"></div>
+    </section>
+    <section id="detail" aria-label="Selected record"></section>
+  </div>
+  <section id="sources" hidden></section>
+</main>
+<dialog id="editor"><form id="form">
+  <div class="row"><h2 id="heading"></h2><button type="button" id="cancel">Close</button></div>
+  <div id="fields"></div>
+  <p id="error" role="alert"></p><button class="primary" id="save">Save locally</button>
+</form></dialog>
+<dialog id="comparison"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><div id="pair"></div></dialog>
+<dialog id="visibilityDialog" aria-labelledby="whyTitle">
+  <div class="row"><h2 id="whyTitle">Visibility</h2><button id="closeWhy">Close</button></div>
+  <div id="why"></div>
+  <p id="whyError" role="alert"></p>
+</dialog>
+</body>
+</html>

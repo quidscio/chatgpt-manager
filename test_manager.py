@@ -1,0 +1,351 @@
+import io
+import http.client
+import threading
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+from uuid import uuid4
+import zipfile
+
+from exports import read_export
+from inventory import Store, assemble, folder_key, scan_all, scan_wsl, history
+from settings import ROOT, Settings, load_settings, startup
+from scan import add, local, source
+from manager import Manager
+from visibility import APP, CHAT, WEB, WINDOWS, WSL, INTERFACES
+
+
+def sample():
+    s = source("Windows", "Synthetic home")
+    s["platform"] = "windows"
+    add(s, "Project", "Codex", "p1", "North trail", "projects", folders=["C:/work/trail"],
+        backing="g-p-t", desktop="local-projects")
+    add(s, "Project", "Codex", "p2", "North trail", "projects", folders=["/mnt/c/Work/Trail"])
+    add(s, "Session", "Codex", "a", "Field notes", "threads", updated=1700000000,
+        links=["p1"], folders=["C:/work/trail"], archived=True, desktop="catalog")
+    add(s, "Session", "Codex", "b", "New route", "threads", folders=["/mnt/c/work/trail/src"])
+    c = source("ChatGPT cache", "Synthetic cache", "Partial")
+    c["platform"] = "chatgpt"
+    add(c, "Project", "ChatGPT", "g-p-t", "Trail atlas", "sidebar", desktop="sidebar")
+    add(c, "Session", "ChatGPT", "c", "Draft", "catalog", links=["g-p-t"], desktop="catalog")
+    h = source("Jan 1 reference", "Synthetic reference", "Historical")
+    h["referenceDate"] = "2025-01-01"
+    add(h, "Reference", "Historical", "day/1", "job_example...", "Clipped")
+    return [s, c, h]
+
+
+def imported():
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as z:
+        z.writestr("projects.json", '{"projects":[{"id":"g-p-t","name":"Trail atlas"}]}')
+        z.writestr("conversations-001.json", json.dumps([
+            dict(id="c", title="Draft", gizmo_id="g-p-t", is_archived=True, workspace_id="team"),
+            dict(id="a", title="Draft", project_id=None, archived=False),
+            dict(id="z", title="Unknown", mapping={"messages": "not retained"*10000}),
+            dict(id="d", title="Other", gizmo_id="g-example")]))
+        z.writestr("codex/threads.jsonl", '{"id":"a","project_id":"p1","title":"More"}\n')
+        z.writestr("other.json", "ignored")
+    stream.seek(0)
+    return read_export(stream, "account.zip", "team")
+
+
+class Tests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(dir=ROOT)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_paths(self):
+        self.assertEqual(folder_key(r"\\?\C:\Apps\A"), folder_key("/mnt/c/apps/a/"))
+        self.assertNotEqual(folder_key("/home/a"), folder_key("/home/A"))
+        self.assertEqual(folder_key(r"\\?\UNC\Srv\Share"), folder_key("//srv/share"))
+
+    @patch("inventory.subprocess.run")
+    def test_wsl_selection(self, run):
+        self.assertEqual(scan_wsl(Settings(wsl_enabled=False))["status"], "Skipped")
+        run.assert_not_called()
+        run.return_value.stdout = b'[{"distro":"sample"}]'
+        self.assertEqual(scan_wsl(Settings())["label"], "WSL / sample")
+        self.assertEqual(run.call_args.args[0][:2], ["wsl.exe", "--exec"])
+        run.return_value.stdout = b'[{}]'
+        opts = Settings(wsl_distro="alternate", wsl_home="/data/custom home")
+        self.assertEqual(scan_wsl(opts)["label"], "WSL / alternate")
+        self.assertEqual(run.call_args.args[0][:4], ["wsl.exe", "-d", "alternate", "--exec"])
+        self.assertEqual(run.call_args.args[0][-1], "/data/custom home")
+
+    def test_portable_settings(self):
+        # A copy of the tracked example must work without any private files.
+        config = self.root / "settings.json"
+        config.write_bytes((ROOT / "config.example.json").read_bytes())
+        with patch.dict("os.environ", CODEX_HOME=str(self.root / "profile")):
+            s = load_settings(config)
+        self.assertEqual(s.codex_home, self.root / "profile")
+        self.assertEqual(s.data_dir, self.root / "private")
+        self.assertEqual(history(s)["status"], "Skipped")
+        self.assertFalse(s.data_dir.exists())
+        report = self.root / "sample.html"
+        report.write_text('<script id="data">{"history":["Sample"]}</script>')
+        config.write_text(json.dumps(dict(codex_home="sample home", data_dir="library", port=8901,
+                                          open_browser=False, wsl_enabled=False,
+                                          reference_file=report.name, reference_date="2025-01-01")))
+        args = ["--config", str(config)]
+        s = startup(args)
+        self.assertEqual(s.port, 8901)
+        self.assertFalse(s.open_browser)
+        self.assertFalse(s.wsl_enabled)
+        self.assertEqual(s.data_dir, self.root / "library")
+        self.assertEqual(s.codex_home, self.root / "sample home")
+        self.assertEqual(history(s)["rows"][0]["uid"], "2025-01-01/1")
+        override = startup(args + ["--port", "0", "--browser", "--wsl", "demo"])
+        self.assertEqual(override.port, 0)
+        self.assertTrue(override.open_browser and override.wsl_enabled)
+        self.assertEqual(override.wsl_distro, "demo")
+        self.assertEqual(startup(args), s)
+
+    def test_invalid_settings(self):
+        config = self.root / "settings.json"
+        for bad in [dict(port=True), dict(port=-1), dict(open_browser="no"), dict(extra=1),
+                    dict(codex_home="profile", data_dir="profile/sub"), dict(wsl_home="relative"),
+                    dict(reference_date="2025-01-01"), dict(reference_file="one",reference_date="invalid")]:
+            config.write_text(json.dumps(bad))
+            with self.assertRaises(ValueError):
+                load_settings(config)
+
+    @patch("inventory.sys.platform", "linux")
+    def test_native_profile_is_not_windows(self):
+        home = self.root / "profile"
+        folder = home / "sessions"
+        folder.mkdir(parents=True)
+        uid = "b"*36
+        (folder / f"rollout-{uid}.jsonl").write_text(json.dumps({"id":uid,"timestamp":"2025-01-01"}))
+        settings = Settings(codex_home=home, data_dir=self.root)
+        with patch.dict("os.environ", WSL_DISTRO_NAME=""), patch("inventory.subprocess.run") as run:
+            scans = scan_all(settings)
+            self.assertEqual(scans[0]["platform"], "native")
+            v = assemble(scans,{})["items"][0]["visibility"]
+            self.assertEqual(v[WINDOWS]["status"], "Unknown")
+            self.assertEqual(v[WSL]["status"], "Unknown")
+            run.assert_not_called()
+
+    def test_distinct(self):
+        d = assemble(sample(), {})
+        self.assertEqual(d["totals"]["Project"], 3)
+        self.assertEqual(d["totals"]["Reference"], 1)
+        a, b, t, u = d["items"][:4]
+        self.assertEqual(a["linked"], [t["key"]])
+        self.assertFalse(b["linked"])
+        self.assertEqual(a["last"], t["updated"])
+        self.assertIn("Shared folder", a["related"][b["key"]])
+        self.assertIn("Explicit ChatGPT backing", a["related"]["Project/ChatGPT/g-p-t"])
+        self.assertEqual(u["state"], "Unknown")
+        self.assertEqual(len(u["hints"]), 2)
+
+    def test_persistent(self):
+        db = self.root / "test.sqlite"
+        store = Store(db)
+        s = imported()
+        for _ in range(2):
+            store.put("export", "team", s)
+        uid = store.manual("Camp", "", "team")
+        store.review(dict(key=uid, decision="Keep", aliases="peak", notes="update", preferred=uid))
+        store.db.close()
+        store = Store(db)
+        self.addCleanup(store.db.close)
+        d = store.build(sample())
+        self.assertEqual(len(store.get("export")), 1)
+        self.assertEqual(d["totals"]["Project"], 4)
+        self.assertEqual(d["totals"]["Session"], 6)
+        self.assertEqual(d["totals"]["archiveArchived"], 2)
+        self.assertEqual(d["totals"]["Unassigned"], 1)
+        self.assertEqual(d["totals"]["Unknown"], 3)
+        rows = {r["key"]: r for r in d["items"]}
+        self.assertEqual(rows[uid]["review"]["aliases"], "peak")
+        self.assertEqual(rows[uid]["review"]["preferred"], uid)
+        self.assertEqual(rows["Session/ChatGPT/c"]["observations"][-1]["workspace"], "team")
+        self.assertNotIn("not retained", json.dumps(d))
+
+    def test_incomplete(self):
+        s = read_export(io.BytesIO(b'{"id":"x"}\n{}\n'), "conversations.jsonl", "team")
+        self.assertEqual(s["status"], "Partial")
+        self.assertEqual(len(s["rows"]), 1)
+        for bad in [b'[{"id":"x"}', b'[]', b'{"mapping":{}}']:
+            with self.assertRaises(ValueError):
+                read_export(io.BytesIO(bad), "conversations.json", "team")
+
+    def test_conflict(self):
+        d = sample()
+        add(d[1], "Session", "ChatGPT", "c", "Draft", "secondary", links=["other"])
+        result = assemble(d, {})
+        self.assertEqual(result["totals"]["Conflict"], 1)
+        self.assertEqual(result["totals"]["Linked"], 1)
+
+    def test_visibility_matrix(self):
+        d = assemble(sample(), {})
+        cells = {r["uid"]:r["visibility"] for r in d["items"]}
+        self.assertEqual(tuple(d["interfaces"]), ("ChatGPT App", "Codex App", "ChatGPT Web",
+                                                  "Codex CLI (WSL)", "Codex CLI (Windows)"))
+        self.assertFalse(cells.pop("day/1"))
+        for v in cells.values():
+            self.assertEqual(tuple(v), INTERFACES)
+            self.assertTrue(all(c["reason"] and c["status"] != "Confirmed" for c in v.values()))
+        self.assertEqual(cells["p1"][APP]["status"], "Expected")
+        self.assertEqual(cells["p1"][WEB]["status"], "Possible")
+        self.assertEqual(cells["p2"][WEB]["status"], "Unavailable")
+        self.assertEqual(cells["p1"][WINDOWS]["status"], "Unavailable")
+        self.assertEqual(cells["g-p-t"][WEB]["status"], "Expected")
+        self.assertEqual(cells["g-p-t"][APP]["status"], "Possible")
+        self.assertEqual(cells["c"][APP]["status"], "Unavailable")
+        self.assertEqual(cells["c"][CHAT]["status"], "Expected")
+        self.assertIn("archived", cells["a"][APP]["reason"])
+        self.assertEqual(cells["a"][WEB]["status"], "Unavailable")
+        self.assertEqual(cells["b"][WSL]["status"], "Unknown")
+
+    def test_visibility_profiles(self):
+        scans = sample()
+        linux = source("WSL / sample", "/home/demo/.codex")
+        linux["platform"] = "wsl"
+        add(linux, "Session", "Codex", "t1", "Field notes", "threads",
+            origin="cli", folders=["/mnt/c/work/trail"])
+        add(linux, "Session", "Codex", "b", "New route", "threads", origin="codex-tui")
+        items = assemble(scans+[linux], {})["items"]
+        v = {r["uid"]:r["visibility"] for r in items}
+        self.assertEqual(v["t1"][WSL]["status"], "Expected")
+        self.assertEqual(v["t1"][WINDOWS]["status"], "Unknown")
+        self.assertEqual(v["t1"][APP]["status"], "Possible")
+        self.assertEqual(v["b"][WINDOWS]["status"], "Possible")
+        self.assertEqual(v["b"][WSL]["status"], "Expected")
+        self.assertEqual(v["a"][WSL]["status"], "Unknown")
+
+    def test_visibility_export_and_reference(self):
+        s = imported()
+        add(s, "Session", "ChatGPT", "x", "Missing", "export", links=["g-p-missing"])
+        v = {r["key"]:r["visibility"] for r in assemble([s], {})["items"]}
+        self.assertEqual(v["Project/ChatGPT/g-p-missing"][CHAT]["status"], "Unknown")
+        self.assertEqual(v["Session/ChatGPT/c"][WEB]["status"], "Possible")
+        self.assertEqual(v["Session/Codex/a"][APP]["status"], "Unknown")
+
+    def test_confirmation_is_scoped_and_reversible(self):
+        file = self.root / "checks.sqlite"
+        store = Store(file)
+        scans = sample()
+        uid = store.manual("North trail", "", "")
+        store.review(dict(key=uid, decision="Separate"))
+        data = dict(key="Project/Codex/p1", interface=APP, seen=True)
+        store.confirm(store.build(scans), data)
+        store.db.close()
+        store = Store(file)
+        self.addCleanup(store.db.close)
+        def ratings():
+            return {r["key"]:r["visibility"] for r in store.build(scans)["items"]}
+        v = ratings()
+        self.assertEqual(v[data["key"]][APP]["status"], "Confirmed")
+        self.assertEqual(v[data["key"]][APP]["estimate"], "Expected")
+        self.assertEqual(v[data["key"]][CHAT]["status"], "Expected")
+        self.assertEqual(v[uid][APP]["status"], "Unknown")
+        self.assertEqual(v["Project/Codex/p2"][APP]["status"], "Possible")
+        scans[0]["location"] = "Different profile"
+        self.assertEqual(ratings()[data["key"]][APP]["status"], "Expected")
+        scans[0]["location"] = "Synthetic home"
+        store.confirm(store.build(scans), dict(data,seen=False))
+        self.assertEqual(ratings()[data["key"]][APP]["status"], "Expected")
+        self.assertEqual(store.get("review")[uid]["decision"], "Separate")
+        with self.assertRaises(ValueError):
+            store.confirm(store.build(scans), dict(data,interface=WINDOWS))
+        with self.assertRaises(ValueError):
+            store.confirm(store.build(scans), dict(data,interface=WEB))
+
+    def test_loopback_and_bad_replacement(self):
+        store = Store(self.root / "test.sqlite")
+        self.addCleanup(store.db.close)
+        store.put("export", "team", imported())
+        with Manager(Settings(port=0, data_dir=self.root), store) as server:
+            server.scans = sample()
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                def send(path, body, headers):
+                    conn = http.client.HTTPConnection(server.host, timeout=5)
+                    conn.request("POST", path, body, headers)
+                    response = conn.getresponse()
+                    result = response.status, json.loads(response.read())
+                    conn.close()
+                    return result
+                good = {"Origin": server.url, "X-Inventory": "1"}
+                self.assertEqual(send("/inventory", "", {})[0], 403)
+                self.assertEqual(send("/inventory", "", dict(good, Host="other"))[0], 403)
+                self.assertEqual(send("/inventory", "", dict(good, Origin="null"))[0], 403)
+                code, payload = send("/inventory", "", good)
+                self.assertEqual(code, 200)
+                self.assertEqual(payload["totals"]["Session"], 6)
+                headers = {**good, "X-File": "conversations.json", "X-Scope": "team"}
+                self.assertIn("error", send("/import", "[", headers)[1])
+                self.assertEqual(store.build(sample())["totals"]["Session"], 6)
+            finally:
+                server.shutdown()
+
+    def test_local_read_only(self):
+        home = self.root
+        db = sqlite3.connect(home / "state_5.sqlite")
+        self.addCleanup(db.close)
+        db.executescript("""
+          PRAGMA journal_mode=WAL;
+          CREATE TABLE threads(id, source, name, archived, project_id, cwd, git_origin_url, first_user_message);
+          CREATE TABLE projects(id, name);
+          CREATE TABLE project_roots(project_id, path);
+          INSERT INTO projects VALUES ('new','Example');
+          INSERT INTO project_roots VALUES ('new','C:/demo');
+          INSERT INTO threads VALUES ('u','cli','Other',0,NULL,'',NULL,'');
+          INSERT INTO threads VALUES ('v','subagent','Agent',0,NULL,'',NULL,'');
+        """)
+        # Synthetic userinfo and query must be stripped before displaying a remote.
+        marker = uuid4().hex
+        remote = f"https://sample:{marker}@example.invalid/work.git?q={marker}"
+        db.execute("INSERT INTO threads VALUES ('t','cli','Label',1,NULL,'C:/demo',?,'private body')",
+                   (remote,))
+        db.commit()
+        g = sqlite3.connect(home / ".codex-global-state.sqlite")
+        g.execute("CREATE TABLE settings(key,value)")
+        for k, v in {"local-projects":{"old":{"name":"Example"}},
+                     "app-server-project-id-by-legacy-project-id-by-host":{"host":{"old":"new"}},
+                     "thread-project-assignments":{"t":{"projectId":"old"}},
+                     "projectless-thread-ids":["u"]}.items():
+            g.execute("INSERT INTO settings VALUES (?,?)", (k, json.dumps(v)))
+        g.commit()
+        g.close()
+        (home / "sqlite").mkdir()
+        catalog = sqlite3.connect(home / "sqlite/codex.db")
+        catalog.executescript("""
+          CREATE TABLE local_thread_catalog(thread_id, source_kind, missing_candidate,
+              display_title, source_updated_at, project_id, host_id);
+          INSERT INTO local_thread_catalog(thread_id,source_kind,missing_candidate)
+            VALUES ('t','cli',0), ('u','vscode',1), ('ghost','vscode',0);
+        """)
+        catalog.close()
+        folder = home / "archived_sessions"
+        folder.mkdir()
+        uid = "a"*36
+        (folder / f"rollout-{uid}.jsonl").write_text(json.dumps({"id":uid,"timestamp":"2025-01-01"})+"\nprivate body")
+        def fingerprint():
+            return {p.name:(p.stat().st_mtime_ns, p.read_bytes()) for p in home.rglob("*") if p.is_file()}
+        before = fingerprint()
+        for _ in range(2):
+            result = assemble(local(home, "Windows", True, scratch=self.root), {})
+            self.assertEqual(before, fingerprint())
+            self.assertEqual(result["totals"]["Session"], 3)
+            self.assertEqual(result["totals"]["Unassigned"], 1)
+            self.assertEqual(result["totals"]["archiveArchived"], 2)
+            self.assertEqual(result["totals"]["Linked"], 1)
+            self.assertNotIn("private body", json.dumps(result))
+            self.assertIn("example.invalid/work.git", json.dumps(result))
+            self.assertNotIn(marker, json.dumps(result))
+            v = {r["uid"]:r["visibility"] for r in result["items"]}
+            self.assertEqual(v["t"][APP]["status"], "Expected")
+            self.assertEqual(v["u"][APP]["status"], "Possible")
+            self.assertNotIn("ghost", v)
+            self.assertEqual(v["new"][APP]["status"], "Expected")
+
+
+if __name__ == "__main__":
+    unittest.main()
