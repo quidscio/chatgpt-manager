@@ -22,7 +22,7 @@ const graph=(()=>{
     features=new Map(sessions.map(r=>[r.key,signature(r)]));
     const ps=data.items.filter(project).sort((a,b)=>a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
     const projects=ps.map(r=>group(r.key,recordLabel(r),r.linked,'Direct project assignments',[r.key]));
-    const sources=[],sections=[];
+    const sources=[];
     function source(id,name,include,note,allowEmpty=false){
       const rows=sessions.filter(r=>r.observations.some(include));
       if(rows.length||allowEmpty)sources.push(group(id,name,rows.map(r=>r.key),note));
@@ -45,21 +45,7 @@ const graph=(()=>{
         source('desktop/'+s.label,s.label+' / Codex Desktop origin',o=>o.source===i&&o.origin==='Codex Desktop','Recorded originator is Codex Desktop.');
       }
     });
-    const listed=new Set();
-    for(const section of data.sources.flatMap(s=>s.sections||[])){
-      const keys=section.keys.filter(k=>byId.has(k));
-      const members=keys.filter(k=>project(byId.get(k)));
-      const direct=keys.filter(k=>session(byId.get(k)));
-      keys.forEach(k=>listed.add(k));
-      sections.push(group(section.id,section.name,[...members.flatMap(k=>byId.get(k).linked),...direct],
-        members.length+' projects / '+direct.length+' individual chats'+(section.missing?' / '+section.missing+' unresolved items':''),members));
-    }
-    if(sections.length){
-      const other=ps.filter(r=>!listed.has(r.key)&&r.observations.some(o=>['local-projects','sidebar'].includes(o.desktop)));
-      sections.push(group('other','Other desktop projects',other.flatMap(p=>p.linked).filter(k=>!listed.has(k)),
-        other.length+' projects outside the recorded groups. Calculated locally.',other.map(p=>p.key)));
-    }
-    return {projects,sources,sections};
+    return {projects,sources,sections:organization.groups()};
   }
 
   function match(left,right){
@@ -111,6 +97,7 @@ const graph=(()=>{
     return {a,b,shared,matches,used};
   }
   function open(type,a='',b=''){
+    if(type==='sections'&&view!=='Compare')keywords.sections='';
     if(type==='projects'){
       const checked=selectedProjectPair();
       if(view!=='Compare')keywords.projects=$('query').value;
@@ -131,8 +118,9 @@ const graph=(()=>{
     const hits=groups.map(g=>{
       if(!q||searchText(g.name).includes(q))return true;
       if(kind==='projects')return matchesQuery(byId.get(g.id),q);
-      return g.projects.some(k=>matchesQuery(byId.get(k),q))||
-        [...g.ids].some(k=>matchesQuery(byId.get(k),q));
+      // Membership in a different section is not a match for this group's name.
+      const member=k=>byId.get(k).fields.some(f=>f.label!=='Desktop section'&&f.text.includes(q));
+      return g.projects.some(member)||[...g.ids].some(member);
     });
     const n=hits.filter(Boolean).length;
     const hidden=[];
@@ -213,7 +201,9 @@ const graph=(()=>{
     const linkDirection=related.find(v=>v==='Refers to'||v==='Referred to by');
     const otherReasons=related.filter(v=>v!==linkDirection);
     const detail=kind==='projects'?'<span class="rel">'+esc(linkDirection?'A '+linkDirection+' B':'No recorded project reference')+'</span>'+
-      otherReasons.map(v=>tag(v)).join('')+'<button data-records class="compact">Compare records</button>':
+      otherReasons.map(v=>tag(v,['Same name','Similar name'].includes(v)?'gold':'')).join('')+
+      (byId.get(first.id).similar.includes(second.id)?tag('Review for convergence','gold'):'')+
+      '<button data-records class="compact">Compare records</button>':
       kind==='sections'?'Desktop only / Includes directly placed chats and linked project conversations. Web sync unverified.':'Source sets can overlap. Presence in the index does not confirm sidebar visibility.';
     const percent=(x,y)=>y?Math.round(x*100/y)+'%':'-';
     const n=result.shared.length+result.matches.length;

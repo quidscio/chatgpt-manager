@@ -95,7 +95,15 @@ def assess(record, sources):
 
     def codex(interface):
         host, wsl = local("windows") or local("native"), local("wsl")
-        if not project and interface in (CHAT, WEB):
+        if not project and interface == CHAT:
+            if host and host.get("desktop") == "catalog":
+                return estimate("The desktop index includes this Codex session. It may appear in the "
+                                "shared sidebar under a project, pin or section in ChatGPT view. "
+                                "Check on this computer. Reopen the original in Codex.", host,
+                                "catalogTime", conditional=True)
+            return unknown("No desktop index match was found for this Codex session. "
+                           "Its placement in the ChatGPT desktop sidebar is unknown.")
+        if not project and interface == WEB:
             return unsupported("Codex sessions have separate history from regular ChatGPT chats. "
                                "A connected project does not sync these sessions.")
         if interface == WEB:
@@ -160,5 +168,9 @@ def matrix(record, sources, checks):
         for interface, result in cells.items():
             seen = checks.get(verification_key(record, interface, sources))
             if seen:
+                # Earlier checks store just the timestamp.
+                if isinstance(seen, dict):
+                    result["web"] = seen["web"]
+                    seen = seen["seen"]
                 result.update(seen=seen, estimate=result["status"], status="Confirmed")
     return cells

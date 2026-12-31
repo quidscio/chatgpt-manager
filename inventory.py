@@ -13,7 +13,7 @@ import uuid
 
 from scan import add, clean, local, now, source
 from settings import ROOT
-from visibility import INTERFACES, matrix, verification_key
+from visibility import INTERFACES, WEB, matrix, verification_key
 
 
 def folder_key(path):
@@ -85,15 +85,28 @@ class Store:
     def review(self, data):
         if data["decision"] not in ("Unreviewed", "Keep", "Separate", "Consolidate", "Revisit"):
             raise ValueError("Unknown decision.")
+        if data.get("companion", "") not in ("", "Find companion", "Standalone"):
+            raise ValueError("Unknown companion plan.")
         self.put("review", data["key"], {k: clean(data.get(k)) for k in
-                                        ("decision", "preferred", "aliases", "notes")})
+                                        ("decision", "preferred", "aliases", "notes", "companion")})
 
     def confirm(self, inventory, data):
         interface = data["interface"]
         record = next(r for r in inventory["items"] if r["key"] == data["key"])
         cell = record["visibility"][interface]
         k = verification_key(record, interface, inventory["sources"])
-        if data["seen"] is True and not cell.get("relatedOnly") and cell["status"] not in ("Unavailable", "Confirmed"):
+        if "web" in data:
+            # A Web observation belongs only to the ChatGPT project actually checked.
+            # Keep it with the dated confirmation so one clear removes both.
+            extra = data["web"]
+            if not (data["seen"] is True and interface == WEB and record["family"] == "ChatGPT"
+                    and record["kind"] == "Project" and not cell.get("relatedOnly")
+                    and isinstance(extra, dict) and set(extra) == {"chats", "pin"}
+                    and extra["chats"] in ("", "Chats shown", "No chats shown")
+                    and extra["pin"] in ("", "Pinned", "Not pinned")):
+                raise ValueError("Invalid Web project check.")
+            self.put("seen", k, dict(seen=now(), web=extra))
+        elif data["seen"] is True and not cell.get("relatedOnly") and cell["status"] not in ("Unavailable", "Confirmed"):
             self.put("seen", k, now())
         elif data["seen"] is False and cell.get("seen"):
             with self.db:
@@ -193,7 +206,9 @@ def assemble(sources, reviews, checks=None):
         x, y = sorted((re.sub(r"[\W_]", "", p["name"].casefold()) for p in (a, b)), key=len)
         if any(p["name"].startswith("Unnamed ") for p in (a, b)):
             continue
-        if x == y or (len(x) >= 5 and (y.startswith(x) or SequenceMatcher(None, x, y).ratio() >= .86)):
+        words = [sorted(re.findall(r"[^\W_]+", p["name"].casefold())) for p in (a, b)]
+        if x and (x == y or (len(x) >= 5 and (y.startswith(x) or words[0] == words[1]
+                                              or SequenceMatcher(None, x, y).ratio() >= .86))):
             relate(a, b, "Same name" if x == y else "Similar name")
     for p in projects:
         if p["related"]:

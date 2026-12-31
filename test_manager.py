@@ -217,6 +217,9 @@ class Tests(unittest.TestCase):
         self.assertEqual(cells["c"][APP]["status"], "Unavailable")
         self.assertEqual(cells["c"][CHAT]["status"], "Expected")
         self.assertIn("archived", cells["a"][APP]["reason"])
+        self.assertEqual(cells["a"][CHAT]["status"], "Possible")
+        self.assertIn("shared sidebar", cells["a"][CHAT]["reason"])
+        self.assertEqual(cells["b"][CHAT]["status"], "Unknown")
         self.assertEqual(cells["a"][WEB]["status"], "Unavailable")
         self.assertEqual(cells["b"][WSL]["status"], "Unknown")
 
@@ -273,6 +276,51 @@ class Tests(unittest.TestCase):
             store.confirm(store.build(scans), dict(data,interface=WINDOWS))
         with self.assertRaises(ValueError):
             store.confirm(store.build(scans), dict(data,interface=WEB))
+
+    def test_web_project_checks_and_companion_plans(self):
+        scans = sample()
+        path = self.root / "checks.sqlite"
+        store = Store(path)
+        key = "Project/ChatGPT/g-p-t"
+        web = dict(chats="No chats shown", pin="Pinned")
+        request = dict(key=key, interface=WEB, seen=True, web=web)
+        store.confirm(store.build(scans),request)
+        store.review(dict(key=key, decision="Revisit", companion="Find companion"))
+        store.db.close()
+        store = Store(path)
+        self.addCleanup(store.db.close)
+        def project():
+            return next(r for r in store.build(scans)["items"] if r["key"] == key)
+        result = project()
+        self.assertEqual(result["visibility"][WEB]["web"],web)
+        self.assertEqual(result["visibility"][WEB]["status"],"Confirmed")
+        self.assertEqual(result["visibility"][CHAT]["status"],"Expected")
+        self.assertEqual(result["review"]["companion"],"Find companion")
+        self.assertEqual(result["linked"],["Session/ChatGPT/c"])
+        for changes in (dict(interface=CHAT),dict(key="Project/Codex/p1"),dict(key="Session/ChatGPT/c"),
+                        dict(web=dict(chats="Invented",pin="")),dict(web={"pin":"Pinned"})):
+            with self.assertRaises(ValueError):
+                store.confirm(store.build(scans),dict(request,**changes))
+        scans[1]["rows"][0]["workspace"]="different"
+        self.assertNotIn("web",project()["visibility"][WEB])
+        scans[1]["rows"][0]["workspace"]=""
+        store.confirm(store.build(scans),dict(request,web=dict(chats="Chats shown",pin="Not pinned")))
+        self.assertEqual(project()["visibility"][WEB]["web"]["pin"],"Not pinned")
+        store.confirm(store.build(scans),dict(key=key,interface=WEB,seen=False))
+        self.assertNotIn("web",project()["visibility"][WEB])
+        self.assertEqual(project()["visibility"][WEB]["status"],"Expected")
+        self.assertEqual(project()["review"]["companion"],"Find companion")
+
+    def test_convergence_does_not_assign_a_companion(self):
+        scans = sample()
+        for i,name in enumerate(("North-trail","North trail 2","Trail North","North trall","South fork")):
+            add(scans[1],"Project","ChatGPT",str(i),name,"test",desktop="sidebar")
+        row = next(r for r in assemble(scans,{})["items"] if r["key"]=="Project/Codex/p1")
+        for i in range(4):
+            self.assertEqual(row["related"]["Project/ChatGPT/"+str(i)],["Same name" if i==0 else "Similar name"])
+        self.assertNotIn("Project/ChatGPT/4",row["related"])
+        self.assertEqual(row["related"]["Project/ChatGPT/g-p-t"],["Refers to"])
+        self.assertEqual(row["linked"],["Session/Codex/a"])
 
     def test_loopback_and_bad_replacement(self):
         store = Store(self.root / "test.sqlite")

@@ -97,7 +97,7 @@ function recordInfo(r,extra=''){
   const label=recordMeta(r), hint=sourceHint(r);
   return '<small class="recordInfo" title="'+esc([label,extra,hint].filter(Boolean).join(' / '))+'">'+
     '<span class="recordMeta">'+esc(label)+'</span>'+(extra?'<span>'+esc(extra)+'</span>':'')+
-    '<span class="sourceHint">'+esc(hint)+'</span></small>';
+    '<span class="sourceHint">'+esc(hint)+'</span></small>'+organization.labels(r);
 }
 const knownLinks = r => project(r)?r.linked.length:r.links.length;
 const byName = (a,b) => a.name.localeCompare(b.name)||a.key.localeCompare(b.key);
@@ -117,7 +117,7 @@ function recordOrder(sort){
     }
   }
 }
-const labels = {All:'All',Project:'Projects',Session:'Sessions',Selected:'Selected',Compare:'Compare',Review:'Review',Sources:'Sources'};
+const labels = {All:'All',Project:'Projects',Session:'Sessions',Sections:'Sections',Companions:'Companions',Selected:'Selected',Compare:'Compare',Review:'Review',Sources:'Sources'};
 const size = 50;
 let data, byId, rows=[], selected='', page=0, view='Project', mode='', busy=false;
 let matrixMode=false;
@@ -160,7 +160,7 @@ function showGuide(){
   $('whyError').textContent='';
   $('why').innerHTML=Object.entries(meanings).map(([status,text])=>
     '<div class="guide">'+badge(status)+'<span>'+esc(text)+'</span></div>').join('')+
-    '<p>Projects refer to named listings. Sessions refer to individual chats in history or archives. '+
+    '<p>Projects refer to named listings. Sessions include sidebar listings, history or archives. '+
     'Opening the same folder does not establish either. Check the same account, workspace and computer.</p>'+
     '<p>Inspecting a record stays local. Choosing an Open action asks the browser or app to open the conversation. Only your own check can confirm visibility.</p>';
   $('visibilityDialog').showModal();
@@ -188,6 +188,7 @@ function showWhy(key,name){
     '<div class="guide">'+badge(c.status)+'<b>'+esc(basis(c))+'</b></div>'+
     (confirmed?'<p>This check records past visibility. Clearing it restores the automatic rating.</p>'+
       '<h3>Automatic rating / '+esc(c.estimate)+'</h3>':'')+
+    (c.web?small([c.web.chats,c.web.pin].filter(Boolean).join(' / ')):'')+
     '<p>'+esc(c.reason)+'</p><div class="box"><b>Source</b><small>'+esc(evidence)+'</small></div>'+
     related+(c.status==='Unavailable'||c.relatedOnly&&!confirmed?'':'<div class="section"><p>'+
       (confirmed?'This changes only your local check.':'Only confirm after seeing this exact '+r.kind.toLowerCase()+
@@ -195,6 +196,10 @@ function showWhy(key,name){
       '</p><button id="confirmSeen" data-row="'+esc(key)+'" data-interface="'+esc(name)+'" class="'+
       (confirmed?'':'primary')+'">'+(confirmed?'Clear confirmation':'I saw it here')+'</button></div>');
   $('visibilityDialog').showModal();
+}
+function emptyResults(){
+  return view==='Selected'?'<div class="empty">No checked records match these filters.</div>':
+    '<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
 }
 function drawMatrix(subset,q){
   const focus=$('interface').value;
@@ -205,7 +210,7 @@ function drawMatrix(subset,q){
       '<div class="matrixText"><button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button>'+
       recordInfo(r,r.kind+(session(r)&&r.archive==='Archived'?' / Archived':''))+matchLines(r,q)+'</div></div></th>'+
       data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join('')+'</tr>').join('')+
-    '</tbody></table>':'<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
+    '</tbody></table>':emptyResults();
 }
 function icon(r) {
   const shape = project(r) ? 'M3 6h7l2 2h9v12H3z M3 11h18' :
@@ -236,6 +241,7 @@ function indexRow(r){
   add('Product',r.family);
   r.interfaceLabel=interfaceLabel(r);
   add('Interface',r.interfaceLabel);
+  add('Desktop section',...r.placements.filter(p=>!p.other).map(p=>p.label));
   add('Alias',r.review.aliases);
   add('Notes',r.review.notes);
   for(const o of r.observations){
@@ -284,7 +290,10 @@ function pickBox(r){
   return '<label class="pickBox" title="'+esc(label)+' (Shift-click for a range)"><input type="checkbox" data-pick="'+esc(r.key)+
     '" aria-label="'+esc(label)+'"></label>';
 }
-const pageKeys=()=>rows.slice(page*size,(page+1)*size).map(r=>r.key);
+const pageKeys=()=>view==='Sections'?
+  unique([...$('list').querySelectorAll('details[open] [data-pick]')].map(b=>b.dataset.pick)):
+  rows.slice(page*size,(page+1)*size).map(r=>r.key);
+const searchHint=$('query').placeholder;
 function selectedProjectPair(){
   if(picked.size!==2)return null;
   const keys=[...picked];
@@ -362,6 +371,7 @@ async function load(action,body='',headers={}) {
       $('interface').innerHTML='<option value="">Any interface</option>'+data.interfaces.map(n=>'<option>'+esc(n)+'</option>').join('');
     }
     byId=new Map(data.items.map(r=>[r.key,r]));
+    organization.build();
     for(const k of picked)if(!byId.has(k))picked.delete(k);
     if(view==='Selected'&&!picked.size)view='All';
     data.items.forEach(indexRow);
@@ -396,10 +406,12 @@ async function load(action,body='',headers={}) {
 }
 
 function clearFilters() {
+  $('desktopGroup').value=$('companionFilter').value='';
   $('src').value=$('filter').value=$('query').value=$('interface').value=$('rating').value='';
   page=0;
 }
 function check(r) {
+  if(!organization.matches(r))return false;
   const f=$('filter').value;
   if(matrixMode && $('rating').value){
     const name=$('interface').value;
@@ -414,6 +426,8 @@ function check(r) {
   return !f || r.flags.includes(f) || (session(r) && (f===r.state || (f!=='Unknown' && f===r.archive)));
 }
 function inTab(r,t) {
+  if(t==='Sections')return r.placements.some(p=>p.isDirect&&(!$('desktopGroup').value||p.id===$('desktopGroup').value));
+  if(t==='Companions')return organization.companionMatch(r);
   if(t==='Selected')return picked.has(r.key);
   return t==='All' || r.kind===t || (t==='Review' && project(r) && (r.flags.length || r.review.decision));
 }
@@ -425,17 +439,22 @@ function render() {
   $('nav').innerHTML=Object.entries(labels).map(([t,l])=>{
     const selection=t==='Selected';
     const count=selection?'<span id="selectedCount">'+picked.size+'</span>':
-      ['Sources','Compare'].includes(t)?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>';
+      ['Sources','Compare','Sections','Companions'].includes(t)?'':'<span>'+found.filter(r=>inTab(r,t)).length+'</span>';
     return '<button data-tab="'+t+'" '+(selection?'id="selectedTab" ':'')+'class="'+(view===t?'current':'')+
       '" aria-pressed="'+(view===t)+'">'+esc(l)+count+'</button>';
   }).join('');
   $('selectedTab').hidden=!picked.size;
+  const scope={Selected:'Search selected records',Sections:'Search desktop sections and their entries',Companions:'Search projects by name, section or ID'}[view];
+  $('query').placeholder=scope||searchHint;
+  $('query').setAttribute('aria-label',scope||'Search all records');
   $('explore').hidden=view!=='Compare';
   $('searchbar').hidden=view==='Compare';
   $('selectionBar').hidden=$('workspace').hidden=$('filters').hidden=['Sources','Compare'].includes(view);
   const counting=$('sort').value.endsWith(' links');
   $('sortHint').hidden=!counting;
-  $('views').hidden=!data.interfaces || $('workspace').hidden;
+  const grouped=view==='Sections';
+  $('views').hidden=grouped||!data.interfaces||$('workspace').hidden;
+  organization.tools();
   $('listView').setAttribute('aria-pressed',!matrixMode);
   $('matrixView').setAttribute('aria-pressed',matrixMode);
   $('visibilityTools').hidden=$('matrix').hidden=!matrixMode;
@@ -446,20 +465,24 @@ function render() {
   if(view==='Sources'){showSources();return}
   rows=found.filter(r=>inTab(r,view));
   rows.sort(recordOrder($('sort').value));
-  $('count').textContent=rows.length+' results';
+  const filteredSelection=view==='Selected'&&rows.length<picked.size;
+  $('count').textContent=filteredSelection?rows.length+' of '+picked.size+' selected shown':rows.length+' results';
+  $('showAllSelected').hidden=!filteredSelection;
   $('csv').disabled=!rows.length;
   if(page*size>=rows.length) page=0;
-  const subset=rows.slice(page*size,page*size+size);
+  $('pager').hidden=grouped;
+  const subset=grouped?rows:rows.slice(page*size,page*size+size);
   if(!subset.some(r=>r.key===selected))selected=subset[0]?.key;
   $('pager').innerHTML='<button data-step="-1" '+(!page?'disabled':'')+'>Previous</button>Page '+(page+1)+' of '+Math.max(1,Math.ceil(rows.length/size))+'<button data-step="1" '+((page+1)*size>=rows.length?'disabled':'')+'>Next</button>';
   if(matrixMode){drawMatrix(subset,q);updateSelection();return}
-  $('list').innerHTML=subset.map(r=>{
+  const row=r=>{
     const info=project(r)?r.linked.length+' linked':(counting?knownLinks(r)+' / ':'')+r.state;
     const line=session(r)?r.links.map(getName).join(', '):r.flags.join(' / ');
-    return '<div class="resultRow">'+pickBox(r)+'<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
+    return '<div class="resultRow'+(r.similar.length?' converge':'')+'">'+pickBox(r)+'<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
       '<span class="text"><b>'+highlightText(r.name,q)+'</b>'+recordInfo(r,line)+matchLines(r,q)+'</span><span class="end">'+
       esc(counting?info:r.review.decision || info)+small(date(recent(r)))+'</span></button></div>';
-  }).join('') || '<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
+  };
+  $('list').innerHTML=grouped?organization.sectionList(subset,row):subset.map(row).join('')||emptyResults();
   updateSelection();
   detail();
 }
@@ -484,7 +507,7 @@ function summary(r) {
   };
   return '<div class="tags">'+tag(r.interfaceLabel,r.family==='Codex'?'blue':'green')+tag(r.kind)+
     r.flags.map(f=>tag(f,'gold')).join('')+(session(r)?tag(r.state)+tag(r.archive==='Unknown'?'Archive unknown':r.archive):'')+'</div>'+
-    '<h2>'+esc(r.name)+'</h2><code>'+esc(r.uid)+'</code>'+paths(r)+
+    '<h2>'+esc(r.name)+'</h2><code>'+esc(r.uid)+'</code>'+paths(r)+organization.placement(r)+
     (session(r)?'<div class="inspectLine"><button class="primary" data-inspect="'+esc(r.key)+'">Inspect conversation</button>'+
       small(membership[r.state]||'Linked to '+getName(r.links[0]))+'</div>':'')+
     (project(r)?'<div class="box"><b>'+r.linked.length+' linked sessions</b>'+small('Last linked activity / '+time(r.last))+
@@ -521,7 +544,8 @@ function reopenPlan(r){
   }
   const ranks={Confirmed:3,Expected:2,Possible:1};
   const routes=[];
-  const names=r.family==='ChatGPT'?[chatApp,chatWeb]:[codexApp,windowsCli,wslCli,chatApp];
+  // The shared sidebar can list a Codex chat without supplying a ChatGPT reopen route.
+  const names=r.family==='ChatGPT'?[chatApp,chatWeb]:[codexApp,windowsCli,wslCli,...(project(r)?[chatApp]:[])];
   for(const name of names){
     const cell=r.visibility?.[name];
     if(!cell||!ranks[cell.status]||cell.relatedOnly)continue;
@@ -622,12 +646,13 @@ function detail() {
   const r=byId.get(selected);
   $('detail').scrollTop=0;
   if(!r){$('detail').innerHTML='<p>Select a record to inspect its evidence.</p>';return}
-  const related=Object.entries(r.related).map(([id,why])=>
+  const related=Object.entries(r.related).filter(([id])=>!r.similar.includes(id)&&!r.pairs.includes(id)).map(([id,why])=>
     '<div class="row match"><div>'+link(id)+small(recordMeta(byId.get(id))+' / '+why.join(' / '))+'</div><button data-compare="'+esc(id)+'">Compare</button></div>').join('');
   const linked=r.linked.map(k=>byId.get(k)).sort(recordOrder($('sort').value)).map(t=>t.key);
   const matches=matchLines(r,searchQuery($('query').value),true);
   $('detail').innerHTML=summary(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
     (project(r)?'<button class="compact graphStart" data-map="'+esc(r.key)+'">Compare conversations</button>':'')+
+    organization.companions(r)+
     '<div class="section row"><div>'+esc(sourceHint(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
     visibilitySummary(r)+reopen(r)+
     (r.links.length?'<h3>'+r.state+' project IDs</h3>'+r.links.map(link).join(''):'')+
@@ -686,10 +711,23 @@ function showSources(){
 function edit(action,preferred=''){
   mode=action;
   const r=byId.get(selected),a=r?.review||{};
-  $('heading').textContent={manual:'Add local project',review:'Review record',import:'Import account export'}[mode];
+  $('heading').textContent={manual:'Add local project',review:'Review record',import:'Import account export',web:'Record Web check'}[mode];
   $('save').textContent=mode==='import'?'Import locally':'Save locally';
   $('error').textContent='';
   const input=(label,name,val='',req='')=>'<label>'+label+'<input name="'+name+'" '+req+' value="'+esc(val)+'"></label>';
+  const choices=(label,name,values,current)=>'<label>'+label+'<select name="'+name+'">'+
+    values.map(([v,text])=>'<option value="'+v+'" '+(v===current?'selected':'')+'>'+text+'</option>').join('')+'</select></label>';
+  if(mode==='web'){
+    const p=byId.get(preferred), c=p.visibility[chatWeb];
+    $('form').dataset.webProject=p.key;
+    $('fields').innerHTML='<h3>'+esc(p.name)+'</h3><code>'+esc(p.uid)+'</code>'+
+      '<p>Check this project in the same account and workspace on <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">ChatGPT Web</a>. Expand it to check for chats.</p>'+
+      (c.seen?small('Last check / '+time(c.seen)+' / '+[c.web?.chats,c.web?.pin].filter(Boolean).join(' / ')):'')+
+      choices('What did the project show?','chats',[['','Chats not checked'],['Chats shown','Chats shown'],['No chats shown','No chats shown']])+
+      choices('Web sidebar','pin',[['','Pin not checked'],['Pinned','Pinned'],['Not pinned','Not pinned']])+
+      '<p>Saving replaces your previous Web check for this ID. It leaves the project, chats and pins unchanged.</p>'+
+      '<label class="pickBox"><input type="checkbox" required> I saw this project on ChatGPT Web</label>';
+  }
   if(mode==='manual')$('fields').innerHTML=input('Project name','name','','required maxlength="240"')+input('Folder','folder')+input('Account or workspace','scope');
   if(mode==='import')$('fields').innerHTML='<p>Use an account ZIP or recognized JSON or JSONL file. The same label replaces its previous import, including when the new export is partial. Use a different label to keep both.</p>'+
     input('Account / workspace label','scope','','required maxlength="100"')+'<label>Export file<input type="file" name="file" accept=".zip,.json,.jsonl" required></label><p>Only inventory metadata is retained. The file stays on this computer.</p>';
@@ -698,7 +736,9 @@ function edit(action,preferred=''){
     const projects=data.items.filter(project);
     $('fields').innerHTML='<p>'+esc(r.name)+'</p><label>Decision<select name="decision">'+
       ['Unreviewed','Keep','Separate','Consolidate','Revisit'].map(v=>'<option '+(v===a.decision?'selected':'')+'>'+v+'</option>').join('')+
-      '</select></label><div class="row"><label for="preferred">Preferred project</label>'+
+      '</select></label>'+
+      (organization.eligible(r)?choices('Companion plan','companion',[['','Undecided'],['Find companion','Find companion'],['Standalone','Standalone']],a.companion):'')+
+      '<div class="row"><label for="preferred">Preferred project</label>'+
       '<select id="preferenceOrder" aria-label="Preferred project order"><option>Name A-Z</option><option>Name Z-A</option></select></div>'+
       '<select id="preferred" name="preferred"></select>'+
       input('Aliases','aliases',a.aliases)+'<label>Notes<textarea name="notes" maxlength="8000">'+esc(a.notes)+'</textarea></label><p>Decisions are local. No source records will change.</p>';
@@ -718,6 +758,10 @@ function edit(action,preferred=''){
 $('form').onsubmit=e=>{
   e.preventDefault();
   const values=Object.fromEntries(new FormData(e.target));
+  if(mode==='web'){
+    load('confirm',JSON.stringify({key:e.target.dataset.webProject,interface:chatWeb,seen:true,web:values}));
+    return;
+  }
   if(mode==='import')load(mode,values.file,{'X-File':encodeURIComponent(values.file.name),'X-Scope':encodeURIComponent(values.scope)});
   else load(mode,JSON.stringify({...values,key:selected}));
 };
@@ -729,11 +773,14 @@ function csv(){
   };
   const interfaces=data.interfaces||[];
   const table=[['Type','Product','Name','ID','Sources','Checked','Folders','Repositories','Membership','Project IDs','Linked sessions','Archive','Last activity','Decision','Preferred','Aliases','Notes','Evidence',
+    'Desktop placement','Companion plan','Linked project records','Convergence candidates','Web chats observed','Web pin observed','Web checked',
     ...interfaces.flatMap(n=>[n,n+' basis',n+' reason'])],
     ...rows.map(r=>[r.kind,r.family,r.name,r.uid,sources(r),unique(r.observations.map(o=>data.sources[o.source].checked)).join(' | '),
       r.folders.join(' | '),unique(r.observations.map(o=>o.repo)).join(' | '),session(r)?r.state:'',r.links.join(' | '),
       project(r)?r.linked.length:'',session(r)?r.archive:'',recent(r),r.review.decision,r.review.preferred,r.review.aliases,r.review.notes,
-      r.observations.map(o=>o.via).join(' | '),...interfaces.flatMap(n=>{
+      r.observations.map(o=>o.via).join(' | '),r.placements.map(p=>p.label).join(' | '),r.review.companion,
+      r.pairs.join(' | '),r.similar.join(' | '),r.visibility[chatWeb].web?.chats,r.visibility[chatWeb].web?.pin,r.visibility[chatWeb].seen,
+      ...interfaces.flatMap(n=>{
         const v=r.visibility[n];
         return v?[v.status,basis(v),(v.seen?'Automatic rating / '+v.estimate+'. ':'')+v.reason]:['','',''];
       })])];
@@ -742,15 +789,38 @@ function csv(){
   a.download='Inventory-'+view+'.csv';
   a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
-$('query').oninput=()=>{view='All';page=0;selected='';$('src').value=$('filter').value='';render()};
-for(const id of ['src','filter','sort','interface','rating'])$(id).onchange=()=>{
+$('query').oninput=()=>{
+  if(!['Selected','Sections','Companions'].includes(view)){
+    view='All';
+    $('src').value=$('filter').value='';
+  }
+  page=0;selected='';render();
+};
+for(const id of ['src','filter','sort','desktopGroup','companionFilter','interface','rating'])$(id).onchange=()=>{
   page=0;selected='';
   const f=$('filter').value;
-  if(id==='filter' && ['Active','Archived','Unassigned','Linked','Unknown','Archive unknown','Conflict'].includes(f))view='Session';
-  if(id==='filter' && ['Low count','Shared folder','Refers to','Referred to by'].includes(f))view='Project';
+  if(id==='filter'&&!['Selected','Sections','Companions'].includes(view)){
+    if(['Active','Archived','Unassigned','Linked','Unknown','Archive unknown','Conflict'].includes(f))view='Session';
+    if(['Low count','Shared folder','Refers to','Referred to by'].includes(f))view='Project';
+  }
   render();
 };
 document.onkeydown=e=>{if(e.key==='/'&&!document.querySelector('dialog[open]')&&!e.target.matches('input,select,textarea')){e.preventDefault();$(view==='Compare'?'groupQuery':'query')?.focus()}};
+// Older browsers without closedby report backdrop clicks on the dialog itself.
+// Check both ends of the click so padding and drags from inside are safe.
+for(const dialog of document.querySelectorAll('dialog[closedby="any"]')){
+  if('closedBy' in dialog)continue;
+  let startedOutside=false;
+  const outside=e=>{
+    const r=dialog.getBoundingClientRect();
+    return e.target===dialog&&(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom);
+  };
+  dialog.addEventListener('pointerdown',e=>{startedOutside=outside(e)});
+  dialog.addEventListener('click',e=>{
+    if(startedOutside&&outside(e))dialog.close();
+    startedOutside=false;
+  });
+}
 document.onclick=e=>{
   const b=e.target.closest('button');
   if(!b || busy)return;
@@ -786,8 +856,10 @@ document.onclick=e=>{
   if(d.removePick||b.id==='clearSelection'){
     changeSelection(d.removePick?[d.removePick]:[...picked],false);return;
   }
-  if(d.tab==='Selected'||(b.id==='compareSelected'&&picked.size>2)){
-    clearFilters();view='Selected';selected='';
+  if(d.tab==='Selected'||b.id==='showAllSelected'||(b.id==='compareSelected'&&picked.size>2)){
+    // Only the explicit full-selection actions should remove the current search.
+    if(d.tab!=='Selected')clearFilters();
+    view='Selected';page=0;selected='';
     if(b.id==='compareSelected')matrixMode=true;
     render();$(matrixMode?'matrix':'list').scrollTop=0;return;
   }
@@ -807,9 +879,15 @@ document.onclick=e=>{
   }
   if(d.tab){
     view=d.tab;page=0;selected='';
-    if(['Sources','Compare'].includes(view))matrixMode=false;
+    if(['Sources','Compare','Sections'].includes(view))matrixMode=false;
     render();
   }
+  if('compareGroups' in d){graph.open('sections',$('desktopGroup').value);return}
+  if('converge' in d){
+    $('filter').value=$('filter').value==='Similar names'?'':'Similar names';
+    page=0;selected='';render();return;
+  }
+  if(d.webCheck){edit('web',d.webCheck);return}
   if(b.id==='matrixView'){matrixMode=true;render()}
   if(d.linked){
     $('visibilityDialog').close();
@@ -846,7 +924,11 @@ document.onclick=e=>{
   }
   if(d.id){selected=d.id;document.querySelectorAll('.record').forEach(x=>x.classList.toggle('selected',x===b));detail()}
   if(d.step){page+=Number(d.step);render();$(matrixMode?'matrix':'list').scrollTop=0}
-  if('reset' in d){clearFilters();view='All';render()}
+  if('reset' in d){
+    clearFilters();
+    if(!['Sections','Companions'].includes(view))view='All';
+    render();
+  }
   if(d.go||d.linked){
     const key=d.go||d.linked;
     $('conversation').close();
@@ -873,6 +955,8 @@ document.onclick=e=>{
   if(b.id==='csv')csv();
 };
 function openMatrixLink(){
+  const area={'#sections':'Sections','#companions':'Companions'}[location.hash];
+  if(area){clearFilters();view=area;selected='';matrixMode=false;render();return}
   const group={'#compare':'projects','#compare-sources':'sources','#compare-sections':'sections'}[location.hash];
   if(group){graph.open(group);return}
   const tab={'#visibility-projects':'Project','#visibility-sessions':'Session'}[location.hash];
@@ -884,5 +968,6 @@ function openMatrixLink(){
   render();
 }
 window.addEventListener('hashchange',openMatrixLink);
+organization.init();
 openMatrixLink();
 load('inventory');

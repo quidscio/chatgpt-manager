@@ -42,6 +42,38 @@ nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
 .gold{color:#835305;background:#fff0ce}
 .blue{color:#315c8a;background:#e8f0fa}
 #filters{margin:17px 0;flex-wrap:wrap}
+#desktopGroup{max-width:min(23ch,100%)}
+#organizationTools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;background:#e6f2ef;border-left:3px solid var(--teal);border-radius:7px;padding:10px 14px}
+#organizationTools div{flex:1 1 400px}
+#organizationTools p{font-size:13px;color:#385652}
+#organizationTools [aria-pressed=true]{background:#fff0ce;border-color:#be7921}
+.orgTags,.webEvidence .actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.orgTags .tag{font-size:11px;white-space:normal;padding:2px 6px}
+.sectionLabel{color:#464184;background:#edeafd}
+.placements{margin-top:9px;font-size:13px;color:#464184}
+.placements b{margin-right:5px}
+.converge .record:not(.selected){border-left-color:#e1ab4d}
+.convergence{margin-top:12px;padding:8px 11px;border-radius:7px;background:#fff3d9;color:#754705;font-size:13px}
+.companions h3{margin:0}
+.companions .row{gap:8px;flex-wrap:wrap}
+.companionRow{padding:9px 0;border-bottom:1px solid var(--line)}
+.companionRow:last-child{border-bottom:none}
+.companionRow .row>div{min-width:0;flex:1 1 190px}
+.pairCounts{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px;margin-top:8px;font-size:12px;color:var(--sub)}
+.pairCounts span{border-radius:5px;padding:3px 8px;background:#e7effb;color:#274f7e}
+.pairCounts span+span{background:#ddf1ec;color:#055e50}
+.pairCounts strong{margin-left:4px;font-size:14px;font-variant-numeric:tabular-nums}
+.webEvidence{margin-top:9px;background:#f0f5f8;padding:8px 10px;border-radius:8px}
+.webEvidence small{margin-top:0;color:#345269}
+.webEvidence .compact{font-size:12px}
+.desktopSection{margin:0}
+.desktopSection>summary{cursor:pointer;padding:11px 14px;background:#ebf2f1;color:#184944;border-bottom:1px solid #d0dfdc;overflow-wrap:anywhere}
+.desktopSection>summary:hover{background:#dbebe7}
+.desktopSection>summary span{color:#4c6361;font-size:12px;margin-left:6px}
+.desktopSection>small{padding:6px 14px}
+.desktopSection .record{padding-block:10px}
+#fields label.pickBox{gap:8px;cursor:pointer}
+#fields label.pickBox input{flex:none}
 #sortHint{flex-basis:100%;margin:0}
 #preferred{width:100%}
 .inspectLine{margin:14px 0}

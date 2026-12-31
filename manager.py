@@ -69,7 +69,7 @@ class Manager(ThreadingHTTPServer):
     def inventory(self, refresh=False):
         if self.scans is None or refresh:
             self.scans = scan_all(self.settings)
-        return dict(self.store.build(self.scans), chatgptLauncher=bool(chatgpt_launcher()))
+        return dict(self.store.build(self.scans), chatgptLauncher=bool(chatgpt_launcher()), webChecks=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -96,6 +96,7 @@ class Handler(BaseHTTPRequestHandler):
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
                  "/chatgpt.png": ("chatgpt.png", "image/png"),
                  "/compare.js": ("compare.js", "text/javascript"),
+                 "/organization.js": ("organization.js", "text/javascript"),
                  "/reader.js": ("reader.js", "text/javascript"),
                  "/compare.css": ("compare.css", "text/css"),
                  "/style.css": ("style.css", "text/css")}

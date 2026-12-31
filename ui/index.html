@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/compare.css">
 <script defer src="/compare.js"></script>
+<script defer src="/organization.js"></script>
 <script defer src="/app.js"></script>
 <script defer src="/reader.js"></script>
 </head>
@@ -16,7 +17,7 @@
   <div class="identity">
     <img src="/chatgpt.png" width="34" height="34" alt="" title="ChatGPT app icon by OpenAI">
     <div class="brand">ChatGPT/Codex Project Library</div>
-    <span class="version" title="Application version (local time)">Version 20261231-113754</span>
+    <span class="version" title="Application version (local time)">Version 20261231-134646</span>
   </div>
   <span class="spacer"></span><span class="private">Local only</span>
   <button id="refresh">Refresh local</button><button id="import">Import export</button>
@@ -35,29 +36,40 @@
   <div id="status" role="status"></div>
   <div id="searchbar">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g stroke="currentColor" fill="none" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></g></svg>
-    <input type="search" id="query" aria-label="Search all records" placeholder="Search projects, sessions, interfaces, folders, repositories and IDs">
+    <input type="search" id="query" aria-label="Search all records" placeholder="Search projects, sessions, desktop sections, interfaces, folders, repositories and IDs">
     <kbd>/</kbd>
   </div>
   <nav id="nav" aria-label="Inventory"></nav>
   <section id="filters" hidden>
     <select id="src" aria-label="Source"></select>
+    <select id="desktopGroup" aria-label="Desktop section" hidden></select>
     <select id="filter" aria-label="Filter">
       <option value="">All records</option>
       <option>Job prefix</option><option>Overlap</option><option>Shared folder</option>
-      <option>Similar names</option><option>Refers to</option><option>Referred to by</option>
+      <option value="Similar names">Review for convergence</option><option>Refers to</option><option>Referred to by</option>
       <option value="Low count">0 or 1 linked session</option>
       <option>Reviewed</option><option>Archived</option><option>Active</option>
       <option>Linked</option><option>Unassigned</option><option value="Unknown">Membership unknown</option>
       <option>Conflict</option><option>Archive unknown</option>
+    </select>
+    <select id="companionFilter" aria-label="Companion status" hidden>
+      <option value="">All companion statuses</option>
+      <option>Linked by ID</option><option>Name matches without a link</option>
+      <option>Check on Web</option><option>Check in app</option>
+      <option>No ChatGPT link</option><option>No Codex link</option><option>ChatGPT ID only</option>
+      <option>Zero linked ChatGPT chats</option><option>Web shows no chats</option>
+      <option>Pinned on Web</option><option>Find companion</option><option>Standalone</option>
     </select>
     <select id="sort" aria-label="Sort">
       <option>Recent first</option><option>Oldest first</option>
       <option>Name A-Z</option><option>Name Z-A</option>
       <option>Fewest links</option><option>Most links</option>
     </select>
-    <span class="spacer"></span><span id="count"></span><button id="csv">Export CSV</button>
+    <span class="spacer"></span><span id="count" aria-live="polite"></span>
+    <button id="showAllSelected" hidden>Show all selected</button><button id="csv">Export CSV</button>
     <small id="sortHint" hidden>Known links count sessions for a project and project IDs for a session. Unknown and Unassigned both have zero known links. Ties sort by name.</small>
   </section>
+  <section id="organizationTools" hidden></section>
   <section id="visibilityTools" hidden>
     <div>
       <b>Where to look</b>
@@ -74,7 +86,7 @@
     </div>
   </section>
   <section id="selectionBar" aria-label="Record selection" hidden>
-    <label class="pickBox" title="Select or clear this page"><input id="pickPage" type="checkbox">Select page</label>
+    <label class="pickBox"><input id="pickPage" type="checkbox"><span id="pickScope">Select page</span></label>
     <div id="selectionNames" aria-live="polite"></div>
     <div class="actions">
       <button id="clearSelection" hidden>Clear selection</button>
@@ -97,9 +109,9 @@
   <div id="fields"></div>
   <p id="error" role="alert"></p><button class="primary" id="save">Save locally</button>
 </form></dialog>
-<dialog id="comparison"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><button class="primary" id="graphPair">Compare conversations</button><div id="pair"></div></dialog>
-<dialog id="conversation" aria-label="Conversation details"><div class="row"><h2>Conversation</h2><button id="exitConversation">Close</button></div><div id="conversationBody"></div></dialog>
-<dialog id="reader" aria-labelledby="readerTitle">
+<dialog id="comparison" closedby="any"><div class="row"><h2>Compare records</h2><button id="close">Close</button></div><button class="primary" id="graphPair">Compare conversations</button><div id="pair"></div></dialog>
+<dialog id="conversation" closedby="any" aria-label="Conversation details"><div class="row"><h2>Conversation</h2><button id="exitConversation">Close</button></div><div id="conversationBody"></div></dialog>
+<dialog id="reader" closedby="any" aria-labelledby="readerTitle">
   <div class="row"><strong class="tag green">Read only</strong><button id="closeReader" autofocus>Close</button></div>
   <h2 id="readerTitle"></h2><small id="readerId"></small>
   <section id="destinations" aria-label="Open in another interface">
@@ -131,7 +143,7 @@
     <button id="prevMessages">Previous</button><small id="messagePage"></small><button id="nextMessages">Next</button>
   </div>
 </dialog>
-<dialog id="visibilityDialog" aria-labelledby="whyTitle">
+<dialog id="visibilityDialog" closedby="any" aria-labelledby="whyTitle">
   <div class="row"><h2 id="whyTitle">Visibility</h2><button id="closeWhy">Close</button></div>
   <div id="why"></div>
   <p id="whyError" role="alert"></p>
