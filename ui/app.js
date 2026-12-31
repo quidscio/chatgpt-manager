@@ -6,12 +6,83 @@ const small = s => '<small>'+esc(s)+'</small>';
 const unique = xs => [...new Set(xs.filter(Boolean))];
 const date = d => d ? new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'}) : 'Unknown';
 const time = d => d ? new Date(d).toLocaleString() : 'Unknown';
-const freshness = s => {
-  const d=s.fileTime || (s.label.startsWith('Export /')?s.checked:'');
+const skippedScan=s=>['Skipped','Unavailable','Unsupported'].includes(s.status);
+const importedSource=s=>s.label.startsWith('Export /');
+const optionalExport=s=>s.status==='Skipped'&&s.label==='Account export';
+const updatedAt=s=>s.fileTime||(importedSource(s)?s.checked:'');
+const week=7*86400000;
+function freshness(s){
+  const d=updatedAt(s);
   if(!d)return '';
-  return (Date.now()-Date.parse(d)>7*86400000?'Possibly stale / ':'')+
-    (s.fileTime?'Database or WAL modified ':'Import saved ')+time(d);
-};
+  return (s.fileTime?'Database last changed ':'Import saved ')+time(d)+
+    (Date.now()-Date.parse(d)>week?' (over 7 days ago)':'');
+}
+
+// Keep scan outcome and age independent. An idle database can scan successfully.
+function sourceReport(s,now){
+  const missing=skippedScan(s), partial=s.status==='Partial', optional=optionalExport(s);
+  const cache=s.platform==='chatgpt'||s.label==='ChatGPT cache', wsl=s.platform==='wsl';
+  const age=now-Date.parse(updatedAt(s));
+  const old=!missing&&age>week;
+  const badges=[],actions=[],tips=[];
+  if(missing){
+    if(optional){
+      badges.push('Not imported');
+      tips.push('An account export is optional. If chats are missing from the desktop cache, import a ChatGPT account export for the matching account and workspace.');
+      actions.push('import');
+    }else if(wsl&&s.status==='Skipped'){
+      badges.push('Disabled');
+      tips.push('Leave WSL disabled if you only use Windows. To include Linux conversations, enable wsl_enabled in the local settings and restart the server without --no-wsl.');
+    }else{
+      badges.push(s.status);
+      if(wsl)tips.push('Check that the selected WSL distribution starts and has Python 3. Verify wsl_distro and wsl_home in the local settings. Restart the server after changing settings, then refresh.');
+      else if(cache)tips.push('Open ChatGPT App in the correct account and workspace. Refresh local after the sidebar loads. If chats are still missing, use an account export.');
+      else tips.push('Check that the Codex profile below is the one you use and that its files are readable. Refresh local after any ongoing updates finish.');
+      actions.push('refresh');
+      if(cache)actions.push('import');
+    }
+  }else if(partial){
+    badges.push('Partial coverage');
+    if(cache){
+      tips.push('The desktop cache can omit chats. If a chat is missing, check the same account and workspace in ChatGPT App or ChatGPT Web, including archived chats. Import an account export to include more history.');
+      actions.push('import');
+    }else if(importedSource(s)){
+      tips.push('Some records may be missing. Check the scan details and choose a complete account export. Reusing a label replaces that import.');
+      actions.push('import');
+    }else{
+      tips.push('Some local records could not be read. Check the profile path and scan details, then refresh after Codex finishes updating its files.');
+      actions.push('refresh');
+    }
+  }
+  if(old){
+    badges.push((importedSource(s)?'Imported ':'Last change ')+Math.floor(age/86400000)+' days ago');
+    if(importedSource(s)){
+      if(!partial)tips.push('Keep this snapshot if it covers the dates you need. For newer activity, import a newer export. Reusing a label replaces that import.');
+      actions.push('import');
+    }else{
+      const check=wsl?'check the named WSL distribution and its Codex profile path below':
+        cache?'open ChatGPT App in the matching account and let the sidebar load':'check the Codex profile shown below';
+      tips.push('No action is needed if this source has been idle since '+date(s.fileTime)+'. If you expected newer activity, '+check+', then refresh locally.');
+      actions.push('refresh');
+    }
+  }
+  if(!badges.length)badges.push(s.status);
+  const limited=partial&&cache;
+  return {missing,old,partial:partial&&!limited,badges,tips,actions:unique(actions),
+    tone:missing||old||(partial&&!limited)?'warning':limited?'info':'normal'};
+}
+function showStatus(action){
+  const lines=[];
+  for(const [flag,label] of [['missing','Sources not scanned'],['old','Last update over 7 days ago'],['partial','Partially scanned']]){
+    const names=data.sources.flatMap((s,i)=>s.report[flag]?
+      ['<button class="noticeLink" data-source-index="'+i+'">'+esc(s.label)+(optionalExport(s)?' (optional)':'')+'</button>']:[]);
+    if(names.length)lines.push('<span>'+label+' - '+names.join(', ')+'.</span>');
+  }
+  if(lines.length)lines.push('<button class="noticeLink" data-show-sources>See Sources for guidance</button>');
+  if(data.missingReviews)lines.push('<span>'+esc(data.missingReviews)+' reviews retained for missing records.</span>');
+  if(action==='import')lines.push('<span>Import saved. Check Sources for coverage.</span>');
+  $('status').innerHTML=lines.join(' ');
+}
 const paths = r => r.folders.map(f=>'<code>'+esc(f)+'</code>').join('');
 const srcs = r => unique(r.observations.map(o=>data.sources[o.source].label));
 const sources = r => srcs(r).join(' / ');
@@ -101,7 +172,7 @@ function showWhy(key,name){
   $('whyError').textContent='';
   const evidence=src?[src.label+' / Checked '+time(src.checked),
     c.modified && c.modified!==src.checked?'File modified '+time(c.modified):'',
-    c.modified && Date.now()-Date.parse(c.modified)>7*86400000?'Possibly stale. Evidence is over seven days old.':''
+    c.modified && Date.now()-Date.parse(c.modified)>week?'Evidence is over seven days old. Check Sources if newer activity is missing.':''
   ].filter(Boolean).join('\n'):unique(r.observations.map(o=>{
     const s=data.sources[o.source];
     return s.label+' / Checked '+time(s.checked);
@@ -299,12 +370,9 @@ async function load(action,body='',headers={}) {
     $('src').value=data.sources.some(s=>s.label===prev)?prev:'';
     const n=data.totals;
     $('summary').textContent=n.Project+' projects / '+n.Session+' sessions / '+n.archiveArchived+' known archived / '+n.Unassigned+' unassigned / '+n.Unknown+' unknown membership';
-    const issues=data.sources.filter(s=>['Unavailable','Unsupported','Skipped'].includes(s.status)).map(s=>s.label);
-    const stale=data.sources.filter(s=>freshness(s).startsWith('Possibly')).map(s=>s.label);
-    $('status').textContent=(issues.length?'Not scanned - '+issues.join(', ')+'. ':'')+
-      (stale.length?'Possibly stale - '+stale.join(', ')+'. See Sources. ':'')+
-      (data.missingReviews?data.missingReviews+' reviews retained for missing records. ':'')+
-      (action==='import'?'Import saved. Check Sources for coverage. ':'');
+    const now=Date.now();
+    for(const s of data.sources)s.report=sourceReport(s,now);
+    showStatus(action);
     if(action==='confirm'){
       $('visibilityDialog').close();
       if($('comparison').open)drawComparison($('comparison').dataset.other,$('comparison').dataset.first);
@@ -581,21 +649,38 @@ function drawComparison(other,first=selected){
     return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(projects?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+reopen(r)+evidence(r)+'</article>';
   }).join('');
 }
-function showSources(){
-  const cols=['Project','Session','Linked','Unassigned','Unknown','Conflict','archiveArchived','archiveUnknown','archiveConflict'];
-  const tableRow=(s,name)=>'<tr><td>'+esc(name)+'</td>'+cols.map(c=>'<td>'+
-    (['Unavailable','Skipped','Unsupported'].includes(s.status)?'-':s[c])+'</td>').join('')+'</tr>';
-  $('sources').innerHTML='<article><div class="row"><h2>Source coverage</h2><button data-map-sources>Compare sources</button></div><p>Counts include observed records only. Web and desktop can overlap. The combined total counts each product and ID once.</p>'+
-    '<div class="scroll"><table><thead><tr><th>Source</th><th>Projects</th><th>Sessions</th><th>Linked</th><th>Unassigned</th><th>Unknown link</th><th>Conflict</th><th>Archived</th><th>Archive unknown</th><th>Archive conflict</th></tr></thead><tbody>'+
-    data.sources.map(s=>tableRow(s,s.label)).join('')+tableRow(data.totals,'Distinct total')+'</tbody></table></div>'+
-    '<p>No live web access. Archived counts are lower bounds. A dash means coverage is unavailable or excluded.</p></article>'+
-    data.sources.map(s=>'<article><div class="row"><h2>'+esc(s.label)+'</h2>'+tag(s.status,['Snapshot','Local','Imported'].includes(s.status)?'green':'gold')+'</div>'+
-    '<code>'+esc(s.location)+'</code>'+small('Checked '+time(s.checked))+
-    (freshness(s)?small(freshness(s)):'')+
-    s.notes.map(n=>'<p>'+esc(n)+'</p>').join('')+
+function sourceBadges(s){
+  return s.report.badges.map(b=>tag(b,{warning:'gold',info:'blue',normal:'green'}[s.report.tone])).join(' ');
+}
+function sourceCard(s,i){
+  const {tone,tips,actions}=s.report;
+  const advice=tips.length?'<div class="sourceAdvice"><strong>What to do</strong>'+
+    tips.map(t=>'<p>'+esc(t)+'</p>').join('')+
+    actions.map(a=>'<button class="compact" data-source-action="'+a+'">'+
+      (a==='import'?'Import export':'Refresh local')+'</button>').join('')+'</div>':'';
+  const timestamps=skippedScan(s)?'':small([
+    s.fileTime?'Scanned '+time(s.checked):importedSource(s)?'':'Checked '+time(s.checked),freshness(s)
+  ].filter(Boolean).join(' / '));
+  return '<article class="sourceCard '+tone+'" id="source-'+i+'" tabindex="-1">'+
+    '<div class="row"><h2>'+esc(s.label)+'</h2><div>'+sourceBadges(s)+'</div></div>'+
+    timestamps+advice+'<code>'+esc(s.location)+'</code>'+
+    (s.notes.length?'<details><summary>Scan details</summary>'+s.notes.map(n=>'<p>'+esc(n)+'</p>').join('')+'</details>':'')+
     (s.origins?'<h3>Recorded session origins</h3><p>Originator when known, otherwise the source field. These rows are included above.</p>'+
       '<div class="scroll"><table><thead><tr><th>Origin</th><th>Sessions</th><th>Linked</th><th>Unassigned</th><th>Unknown link</th><th>Archived</th></tr></thead><tbody>'+
-      Object.entries(s.origins).map(([n,v])=>'<tr><td>'+esc(n)+'</td><td>'+v.Session+'</td><td>'+v.Linked+'</td><td>'+v.Unassigned+'</td><td>'+v.Unknown+'</td><td>'+v.archiveArchived+'</td></tr>').join('')+'</tbody></table></div>':'')+'</article>').join('');
+      Object.entries(s.origins).map(([n,v])=>'<tr><td>'+esc(n)+'</td><td>'+v.Session+'</td><td>'+v.Linked+'</td><td>'+v.Unassigned+'</td><td>'+v.Unknown+'</td><td>'+v.archiveArchived+'</td></tr>').join('')+'</tbody></table></div>':'')+'</article>';
+}
+function showSources(){
+  const cols=['Project','Session','Linked','Unassigned','Unknown','Conflict','archiveArchived','archiveUnknown','archiveConflict'];
+  const tableRow=(s,i)=>'<tr class="'+(s.report?s.report.tone:'total')+'"><td>'+
+    (s.report?'<button class="link" data-source-index="'+i+'">'+esc(s.label)+'</button>':'Distinct total')+
+    '</td><td>'+(s.report?sourceBadges(s):'')+'</td>'+cols.map(c=>'<td>'+
+    (skippedScan(s)?'-':s[c])+'</td>').join('')+'</tr>';
+  $('sources').innerHTML='<article id="sourceCoverage" tabindex="-1"><div class="row"><h2>Source coverage</h2><button data-map-sources>Compare sources</button></div>'+
+    '<p>Select a source for guidance and scan details. The total counts each product and ID once, including records found in multiple sources.</p>'+
+    '<div class="scroll"><table><thead><tr><th>Source</th><th>Status</th><th>Projects</th><th>Sessions</th><th>Linked</th><th>Unassigned</th><th>Unknown link</th><th>Conflict</th><th>Archived</th><th>Archive unknown</th><th>Archive conflict</th></tr></thead><tbody>'+
+    data.sources.map(tableRow).join('')+tableRow(data.totals)+'</tbody></table></div>'+
+    '<p>No live web access. Archived counts are lower bounds. A dash means coverage is unavailable or excluded.</p></article>'+
+    data.sources.map(sourceCard).join('');
 }
 
 function edit(action,preferred=''){
@@ -670,6 +755,30 @@ document.onclick=e=>{
   const b=e.target.closest('button');
   if(!b || busy)return;
   const d=b.dataset;
+  if('sourceIndex' in d||'showSources' in d){
+    if(view!=='Sources'){
+      view='Sources';page=0;selected='';matrixMode=false;
+      render();
+    }
+    const target=$('source-'+d.sourceIndex)||$('sourceCoverage');
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:'start'});
+    return;
+  }
+  if(d.sourceAction==='import'){edit('import');return}
+  if(d.sourceAction==='refresh'){
+    b.disabled=true;
+    b.textContent='Refreshing...';
+    load('refresh').finally(()=>{
+      // A successful scan replaces this card. On failure keep the retry here.
+      if(b.isConnected){
+        b.disabled=false;
+        b.textContent='Refresh local';
+        $('status').scrollIntoView({block:'center'});
+      }
+    });
+    return;
+  }
   if((d.id||d.open)&&(e.ctrlKey||e.metaKey||e.shiftKey)){
     const key=d.id||d.open;
     pickRecord(key,!picked.has(key),e.shiftKey);return;

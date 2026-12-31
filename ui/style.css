@@ -2,12 +2,11 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;font:14px/1.48 system-ui,"Segoe UI",sans-serif;color:var(--ink);background:#f5f7f7}
-header,.identity,.brand,.row,.top,#searchbar,nav,#filters,#pager,.record,.tags{display:flex;align-items:center;gap:10px}
-header{background:#112f35;color:white;min-height:68px;padding:12px max(4%,(100% - 1430px)/2)}
-.brand{font-size:19px;font-weight:650;letter-spacing:-.55px}
-.brand svg{color:#82e2c4}
-.sub{padding-inline:18px;border-inline:1px solid #537177;margin-inline:9px;color:#c0d2d4}
-.version{color:#c3d8d9;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+header,.row,.top,#searchbar,nav,#filters,#pager,.record,.tags{display:flex;align-items:center;gap:10px}
+header{background:#112f35;color:white;min-height:72px;padding:12px max(4%,(100% - 1430px)/2);flex-wrap:wrap}
+.identity{display:grid;grid-template-columns:auto auto auto;align-items:center;column-gap:15px}
+.brand{font-size:clamp(20px,2vw,27px);font-weight:650;letter-spacing:-.6px;line-height:1.2}
+.version{color:#c3d8d9;font-size:14px;font-variant-numeric:tabular-nums;white-space:nowrap;border-left:1px solid #678288;padding-left:15px}
 .private{font-size:12px;color:#c3d8d9;margin-right:12px}
 .private:before{content:"";display:inline-block;background:#77dcb3;width:7px;height:7px;border-radius:50%;margin-right:7px}
 .spacer{flex:1}
@@ -117,6 +116,28 @@ details{margin:13px 0}
 summary{cursor:pointer;font-weight:620}
 .empty{padding:30px;color:var(--sub)}
 #status:not(:empty),#error:not(:empty){margin:10px 0;padding:10px 14px;background:#fff3db;color:#784906;border-radius:7px}
+#status{overflow-wrap:anywhere;font-size:13px}
+#status>span{margin-right:5px}
+.noticeLink{background:transparent;border:0;color:inherit;padding:1px 0;font-size:inherit;text-decoration:underline;text-underline-offset:3px;overflow-wrap:anywhere}
+.noticeLink:hover{background:#ffe2a3}
+#sources article{scroll-margin-top:12px}
+#sources .row{flex-wrap:wrap}
+#sources .row+small,#sources .row+p,#sourceCoverage .scroll+p{margin-top:8px}
+#sourceCoverage .scroll{margin-top:12px}
+#sourceCoverage :is(th,td):nth-child(2){text-align:left}
+#sourceCoverage .total{font-weight:650}
+#sourceCoverage .link{font-weight:650}
+#sources .warning{--edge:#db991e;--tint:#fff6e3}
+#sources .info{--edge:#5b95ce;--tint:#edf5ff}
+#sourceCoverage tr:is(.warning,.info){background:var(--tint)}
+#sourceCoverage tr:is(.warning,.info) td:first-child{box-shadow:inset 4px 0 var(--edge)}
+.sourceCard:is(.warning,.info){border-left:4px solid var(--edge)}
+.sourceAdvice{margin:12px 0;background:var(--tint);padding:12px 14px;border-radius:7px}
+.sourceAdvice p{color:var(--ink);margin:3px 0}
+.sourceAdvice button{margin:7px 8px 0 0;color:var(--teal)}
+.sourceCard details{font-size:13px;color:var(--sub)}
+.sourceCard details summary{color:var(--teal)}
+.sourceCard details p{margin-top:5px}
 article{padding:18px;margin:15px 0}
 .scroll{overflow:auto}
 table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:13px}
@@ -199,17 +220,21 @@ dialog p{font-size:13px;margin:12px 0}
 #matrix th:first-child{position:sticky;left:0;z-index:1;box-shadow:1px 0 #dce3e3}
 #matrix thead th:first-child{z-index:3}
 }
+@media(max-width:1080px){
+.identity{grid-template-columns:auto 1fr;column-gap:12px;row-gap:2px}
+.identity img{grid-row:1/3}
+.version{font-size:12px;padding:0;border:0}
+}
 @media(max-width:900px){
-.sub,.private,kbd{display:none}
+.private,kbd{display:none}
 nav{gap:0 16px;flex-wrap:wrap}
 nav button{padding-block:9px 7px}
 #workspace{grid-template-columns:1fr}
 #list{max-height:310px}
 #detail{max-height:none}
-header{flex-wrap:wrap}
 #filters>*{max-width:100%}
 }
-@media(max-width:650px){.version span{display:none}}
+@media(max-width:725px){.identity{width:100%}header .spacer{display:none}}
 @media(max-width:570px){
 #pair{grid-template-columns:1fr}
 #selectionBar{gap:6px;padding:5px 0}
@@ -218,8 +243,8 @@ header{flex-wrap:wrap}
 #selectionNames button{width:100%}
 #selectionNames svg{margin-left:auto}
 #selectionBar .pickBox{padding:6px}
-.identity{width:100%;justify-content:space-between}
-header .spacer,#filters .spacer{display:none}
+.brand{font-size:clamp(16px,5.1vw,21px)}
+#filters .spacer{display:none}
 .top{align-items:start}
 h1{font-size:26px}
 .top button{flex-shrink:0}

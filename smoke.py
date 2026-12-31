@@ -3,6 +3,7 @@ import csv
 import json
 import tempfile
 import threading
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from pathlib import Path
 from unittest.mock import patch
@@ -35,6 +36,48 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         expect(el("#summary")).to_contain_text("3 projects / 3 sessions")
         expect(el("#manual")).to_be_enabled()
         expect(el("#import")).to_be_enabled()
+        expect(page).to_have_title("ChatGPT Projects")
+        expect(el(".brand")).to_have_text("ChatGPT/Codex Project Library")
+        assert el(".identity img").evaluate("img=>img.complete && img.naturalWidth>0")
+        # An old source file and a successful scan are independent.
+        old=source("WSL / demo","/home/test/.codex")
+        old.update(platform="wsl",fileTime=(datetime.now(timezone.utc)-timedelta(days=12)).isoformat())
+        with server.lock:
+            server.scans.append(old)
+        el("#refresh").click()
+        expect(el("#status")).to_contain_text("Sources not scanned")
+        expect(el("#status")).to_contain_text("Account export (optional)")
+        expect(el("#status")).to_contain_text("Last update over 7 days ago")
+        el('#status [data-source-index="2"]').click()
+        expect(el("#source-2")).to_be_focused()
+        expect(el("#source-2 .sourceAdvice")).to_contain_text("No action is needed")
+        expect(el("#source-2 .sourceAdvice")).to_contain_text("WSL distribution")
+        expect(el("#source-2")).to_contain_text("Scanned")
+        expect(el("#source-2")).to_contain_text("Database last changed")
+        expect(el("#sourceCoverage tr.warning")).to_have_count(2)
+        expect(el("#sourceCoverage tr.warning").first).to_contain_text("Last change 12 days ago")
+        expect(el("#source-2.warning .tag")).to_have_text("Last change 12 days ago")
+        el("#status [data-show-sources]").click()
+        expect(el("#sourceCoverage")).to_be_focused()
+        el('#sourceCoverage [data-source-index="1"]').click()
+        expect(el("#source-1.info")).to_be_focused()
+        expect(el("#source-1 .tag")).to_have_text("Partial coverage")
+        expect(el("#source-1 .sourceAdvice")).to_contain_text("archived chats")
+        el('#source-1 [data-source-action="import"]').click()
+        expect(el("#editor")).to_be_visible()
+        el("#cancel").click()
+        el('#status [data-source-index="3"]').click()
+        expect(el("#source-3 .sourceAdvice")).to_contain_text("optional")
+        with server.lock:
+            old["fileTime"]=datetime.now(timezone.utc).isoformat()
+        el('#source-2 [data-source-action="refresh"]').click()
+        expect(el("#source-2.normal .tag")).to_have_text("Snapshot")
+        expect(el("#status")).not_to_contain_text("WSL / demo")
+        with server.lock:
+            server.scans.remove(old)
+        el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        el("[data-tab=Project]").click()
         colors = {}
         def check_highlights(selector):
             ratings = el(selector).evaluate_all("""els=>els.map(e=>[

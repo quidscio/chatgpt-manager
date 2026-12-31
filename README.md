@@ -1,6 +1,8 @@
-# Project library
+# ChatGPT/Codex Project Library
 
 Project library is a single-user inventory for ChatGPT and Codex. It reads local metadata and optional account exports. You can search, compare records, inspect individual conversations on demand and save decisions without changing your ChatGPT or Codex data.
+
+The browser tab reads **ChatGPT Projects**. The header shows the library name and version. The [ChatGPT app icon](ui/chatgpt.png) belongs to [OpenAI](https://openai.com/brand/). It is an unmodified copy of the Windows desktop app icon from OpenAI.Codex 26.1218.14179.0, served locally to identify the product. This independent library has no affiliation with OpenAI.
 
 ## Start and stop
 
@@ -32,8 +34,11 @@ On a fresh checkout the app creates `private/manager.sqlite` on startup. The han
 
 ## Refresh notices
 
-- **Not scanned - Account export** means no optional export has been imported. Local scans still work. Use **Import export** if you have a ChatGPT account export and want to include conversations missing from the local cache.
-- **Possibly stale** means the database or its write-ahead log last changed more than seven days ago, or an import is more than seven days old. In **Sources**, compare **Checked** (when the scan ran) with **Database or WAL modified** (when the files changed). An idle WSL profile can trigger this notice after a successful scan. If you expected newer sessions, check the distribution and profile path against the ones you use, then choose **Refresh local**.
+Choose a source name in the banner or the **Sources** table to jump to its **What to do** guidance. **See Sources for guidance** opens the coverage table. Expand **Scan details** on a source card for the underlying scanner notes.
+
+- **Sources not scanned** includes optional exports, disabled sources and unavailable sources. If you see **Account export (optional)**, local scans still work. Choose **Import export** only if you want to add history from an account export.
+- **Last update over 7 days ago** means the database or its write-ahead log last changed more than seven days ago, or an import is more than seven days old. Compare **Scanned** with **Database last changed**. An idle WSL profile can have a successful scan and an old database. If you expected newer sessions, check the distribution and profile path, then choose **Refresh local**. For a dated import, choose a newer export if needed.
+- **Partial coverage** in blue is expected for the ChatGPT cache. The desktop sidebar and cached chat list can omit conversations. If something is missing, check the same account and workspace in ChatGPT App or ChatGPT Web, including archived chats. Import an account export if you want to supplement the cache. Amber highlights identify sources that were skipped, unavailable, older than seven days or only partly read.
 
 ## Local settings
 
