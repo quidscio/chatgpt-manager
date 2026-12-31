@@ -247,16 +247,29 @@ $('workspace').onclick=e=>{
   const box=e.target;
   if(box.dataset.pick)pickRecord(box.dataset.pick,box.checked,e.shiftKey);
 };
+async function requestInventory(action,body,headers){
+  let resp,d;
+  try {
+    resp=await fetch('/'+action,{method:'POST',headers:{'X-Inventory':'1',...headers},body});
+    d=await resp.json();
+  } catch(e) {
+    if(!(e instanceof TypeError))throw e;
+    const reading=action==='inventory'||action==='refresh';
+    const outcome=reading?(data?'Showing the last inventory. ':''):'Save unconfirmed. Check the result before trying again. ';
+    throw Error('Cannot reach Project library at '+location.host+'. '+outcome+
+      'Check the local server. On Windows, double-click start-server.cmd in the project folder to start it. '+
+      'Then click Refresh local in this tab.');
+  }
+  if(!resp.ok || d.error)throw Error(d.error || 'Could not read inventory.');
+  return d;
+}
 async function load(action,body='',headers={}) {
   if (busy) return;
   busy=true;
   $('refresh').disabled=$('save').disabled=true;
   $('status').textContent=action==='import'?'Reading selected export locally...':'Updating inventory...';
   try {
-    const resp=await fetch('/'+action,{method:'POST',headers:{'X-Inventory':'1',...headers},body});
-    const d=await resp.json();
-    if(!resp.ok || d.error) throw Error(d.error || 'Could not read inventory.');
-    data=d;
+    data=await requestInventory(action,body,headers);
     if(data.interfaces && !$('interface').options.length){
       $('interface').innerHTML='<option value="">Any interface</option>'+data.interfaces.map(n=>'<option>'+esc(n)+'</option>').join('');
     }
@@ -283,14 +296,16 @@ async function load(action,body='',headers={}) {
       matrixMode=false;
       clearFilters();
       view=action==='manual'?'Project':'Sources';
-      selected=d.selected;
+      selected=data.selected;
     }
     $('editor').close();
     render();
   } catch(e) {
+    if(!data)$('summary').textContent='Inventory unavailable.';
     $('status').textContent=$('error').textContent=$('whyError').textContent=e.message;
   } finally {
     busy=false;
+    $('manual').disabled=$('import').disabled=!data;
     $('refresh').disabled=$('save').disabled=false;
   }
 }

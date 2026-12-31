@@ -14,6 +14,8 @@ If the Python launcher is unavailable, use `python -B .\manager.py` with a compa
 
 Open [Project library](http://127.0.0.1:8765/) if the browser does not open automatically. Leave the console running. Closing the tab leaves the server running. Press Ctrl+C in that console to stop it. If the port is already in use, check for a running copy before starting another.
 
+If **Refresh local** reports "Cannot reach Project library" or "Failed to fetch", keep the tab open. Check that the server is running at the address in the tab. On Windows, double-click [start-server.cmd](start-server.cmd) in the project folder to start a stopped server without opening another tab. Leave its window open and click **Refresh local** in the original tab. If you used a custom port or settings file, use the same startup options again. Reloading the tab clears selections. If a save was interrupted, check whether it took effect before repeating it.
+
 Append options to the startup command as needed. Run `py -3.12 -B .\manager.py --help` for the full list.
 
 | Option | Behavior |
@@ -27,6 +29,11 @@ Append options to the startup command as needed. Run `py -3.12 -B .\manager.py -
 On Windows the first page load scans Windows and, by default, the default WSL distribution. This may start that distribution. WSL is optional. The Linux scan uses `python3` inside WSL. An interactive shell profile setting may be invisible to a direct WSL command. Check **Sources** for the actual distribution and paths.
 
 On a fresh checkout the app creates `private/manager.sqlite` on startup. The handoff, personal findings, exports and saved decisions are deliberately excluded from Git. The library works without them.
+
+## Refresh notices
+
+- **Not scanned - Account export** means no optional export has been imported. Local scans still work. Use **Import export** if you have a ChatGPT account export and want to include conversations missing from the local cache.
+- **Possibly stale** means the database or its write-ahead log last changed more than seven days ago, or an import is more than seven days old. In **Sources**, compare **Checked** (when the scan ran) with **Database or WAL modified** (when the files changed). An idle WSL profile can trigger this notice after a successful scan. If you expected newer sessions, check the distribution and profile path against the ones you use, then choose **Refresh local**.
 
 ## Local settings
 

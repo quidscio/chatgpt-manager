@@ -23,9 +23,18 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         page = browser.new_page(viewport={"width":1360,"height":890})
         errors = []
         page.on("pageerror", lambda err: errors.append(str(err)))
-        page.goto(server.url)
         el = page.locator
+        page.route("**/inventory",lambda r:r.abort("connectionrefused"),times=1)
+        page.goto(server.url)
+        expect(el("#status")).to_contain_text(server.host)
+        expect(el("#status")).to_contain_text("start-server.cmd")
+        expect(el("#summary")).to_have_text("Inventory unavailable.")
+        expect(el("#manual")).to_be_disabled()
+        expect(el("#import")).to_be_disabled()
+        el("#refresh").click()
         expect(el("#summary")).to_contain_text("3 projects / 3 sessions")
+        expect(el("#manual")).to_be_enabled()
+        expect(el("#import")).to_be_enabled()
         colors = {}
         def check_highlights(selector):
             ratings = el(selector).evaluate_all("""els=>els.map(e=>[
@@ -136,6 +145,26 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         expect(el("#groupQuery")).to_have_value("trail")
         expect(el("#mapPlot .node")).to_have_count(2)
         expect(el(".rel")).to_contain_text("Refers to")
+        # An offline server must leave the current comparison usable until a retry succeeds.
+        groups = [el("#group"+side).input_value() for side in "AB"]
+        page.route("**/refresh",lambda r:r.abort("connectionrefused"),times=1)
+        el("#refresh").click()
+        expect(el("#status")).to_contain_text("Showing the last inventory")
+        expect(el("#status")).to_contain_text("Refresh local in this tab")
+        expect(el("#refresh")).to_be_enabled()
+        expect(el("#selectedCount")).to_have_text("2")
+        expect(el("#mapPlot .node")).to_have_count(2)
+        page.route("**/refresh",lambda r:r.fulfill(status=400,json={"error":"Test scan error"}),times=1)
+        el("#refresh").click()
+        expect(el("#status")).to_have_text("Test scan error")
+        with page.expect_response("**/refresh"):
+            el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        expect(el("#status")).not_to_contain_text("Test scan error")
+        expect(el("#selectedCount")).to_have_text("2")
+        expect(el("#groupQuery")).to_have_value("trail")
+        assert groups == [el("#group"+side).input_value() for side in "AB"]
+        expect(el("#mapPlot .node")).to_have_count(2)
         for query, count in (("work", 2),("atlas",1),("no match",0)):
             el("#groupQuery").fill(query)
             for group in ("A","B"):
