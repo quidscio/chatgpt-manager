@@ -10,7 +10,7 @@ from playwright.sync_api import sync_playwright, expect
 from inventory import Store
 from settings import Settings
 from manager import Manager
-from scan import add
+from scan import add, source
 from test_manager import sample
 
 store = Store(Path(":memory:"))
@@ -47,6 +47,10 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
                 assert colors.setdefault(status,color)==color
 
         expect(el("#detail .whyButton")).to_have_count(5)
+        el('[data-id="Project/Codex/p1"]').click()
+        expect(el("#detail .firstRoute b")).to_have_text("Codex App / Windows")
+        expect(el("#detail .reopen")).not_to_contain_text("ChatGPT Web")
+        expect(el("#detail .reopen .resumeCommand")).to_have_count(0)
         check_highlights("#detail .whyButton")
         el("[data-tab=All]").click()
         def order(selector):
@@ -91,6 +95,8 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         assert el("#pickPage").evaluate("box=>box.indeterminate")
         el("#compareSelected").click()
         expect(el("#pair article h2")).to_have_text(["New route","Draft"])
+        expect(el("#pair .reopen")).to_have_count(2)
+        expect(el("#pair .reopen").last).to_contain_text("App or Web origin unknown")
         expect(el("#pair [data-prefer]")).to_have_count(0)
         expect(el("#graphPair")).to_be_hidden()
         el("#pair [data-inspect]").last.click()
@@ -318,12 +324,19 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         expect(el(".rel")).to_contain_text("Referred to by")
         el('[data-node="Session/Codex/a"]').click()
         check_highlights("#conversationBody .whyButton")
+        expect(el("#conversationBody .firstRoute")).to_contain_text("archived chats")
+        expect(el("#conversationBody .resumeCommand")).to_have_count(0)
         expect(el("#conversationBody")).to_contain_text("Same normalized title")
         el("#conversationBody [data-inspect]").click()
         expect(el("#readerStatus")).to_contain_text("no supported local transcript")
         el("#closeReader").click()
         el("[data-mate]").click()
         expect(el("#conversationBody .tags")).to_contain_text("ChatGPT")
+        el('#conversationBody [data-why="ChatGPT Web"]').click()
+        el("#confirmSeen").click()
+        expect(el("#conversationBody .firstRoute b")).to_have_text("ChatGPT Web")
+        expect(el("#conversationBody .firstRoute .rating")).to_have_text("Confirmed")
+        expect(el("#conversationBody .reopen")).to_contain_text("App or Web origin unknown")
         el("#exitConversation").click()
         for rule in ("folder","repo"):
             el("#mapRule").select_option(rule)
@@ -383,10 +396,18 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
                                                       message="Sample line "+str(i))) for i in range(30))
         file.write_text("\n".join(map(json.dumps,lines)))
         with server.lock:
-            add(server.scans[0],"Session","Codex",uid,"Reader example","threads",links=["p1"])
+            add(server.scans[0],"Session","Codex",uid,"Reader example","threads",links=["p1"],
+                origin="Codex Desktop",desktop="catalog")
         el("#refresh").click()
         expect(el("#refresh")).to_be_enabled()
         el("#query").fill(uid)
+        expect(el("#detail .firstRoute b")).to_have_text("Codex App / Windows")
+        expect(el("#detail .firstRoute")).to_contain_text("Recorded origin")
+        expect(el("#detail .firstRoute")).to_contain_text("North trail")
+        expect(el("#detail .reopen")).not_to_contain_text("WSL")
+        expect(el("#detail details.route summary")).to_contain_text("Codex CLI (Windows)")
+        expect(el("#detail .resumeCommand")).to_have_text("codex resume "+uid)
+        inventory_reopen=el("#detail .reopen").text_content()
         el("#detail [data-inspect]").click()
         expect(el("#messages .message")).to_have_count(3)
         expect(el("#openCodex")).to_have_attribute("href","codex://threads/"+uid)
@@ -408,9 +429,16 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         expect(el("#messages")).to_be_empty()
         el("[data-tab=Compare]").click()
         el('[data-conv="Session/Codex/'+uid+'"]').click()
+        assert el("#conversationBody .reopen").text_content()==inventory_reopen
         el("#conversationBody [data-inspect]").click()
         expect(el("#messages .message")).to_have_count(3)
         expect(el("#openCodex")).to_have_attribute("href","codex://threads/"+uid)
+        # Capture the protocol request before it can reach the real desktop handler.
+        el("#openCodex").evaluate("""a=>a.addEventListener('click',e=>{
+            e.preventDefault(); a.dataset.requested=a.href;
+        },{once:true})""")
+        el("#openCodex").click()
+        expect(el("#openCodex")).to_have_attribute("data-requested","codex://threads/"+uid)
         el("#closeReader").click()
         expect(el("#conversation")).to_be_visible()
         el("#exitConversation").click()
@@ -429,7 +457,14 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
                 route.fulfill(status=200,content_type="text/html",body="<title>Web test</title>")
             page.context.route("https://**/*",fake_web)
             el("#query").fill(chat_id)
+            expect(el("#detail .reopen")).to_contain_text("App or Web origin unknown")
+            expect(el("#detail .firstRoute b")).to_have_text("ChatGPT App")
+            el('#detail [data-why="ChatGPT Web"]').click()
+            el("#confirmSeen").click()
+            expect(el("#detail .firstRoute b")).to_have_text("ChatGPT Web")
             el("#detail [data-inspect]").click()
+            expect(el("#readerRoute")).to_contain_text("ChatGPT Web")
+            expect(el("#destinations .readerTools > :visible").first).to_have_id("openWeb")
             expect(el("#openCodex")).not_to_be_visible()
             expect(el("#openWeb")).to_be_visible()
             expect(el("#openApp")).to_be_visible()
@@ -487,6 +522,59 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         assert page.evaluate("""()=>document.documentElement.scrollWidth<=innerWidth &&
             [...document.querySelectorAll('nav button:not([hidden])')].every(b=>b.scrollWidth<=b.clientWidth+1)""")
         el("#clearSelection").click()
+        # Profile switching must never reuse a desktop link for a WSL copy.
+        windows_id, linux_id, both_id, archived_id = [str(uuid4()) for _ in range(4)]
+        with server.lock:
+            linux=source("WSL / example","/home/test/.codex")
+            linux.update(platform="wsl",distro="example",wslCli="home")
+            server.scans.append(linux)
+            add(win,"Session","Codex",windows_id,"Windows test","test",origin="codex_cli_rs",desktop="catalog")
+            add(linux,"Session","Codex",linux_id,"WSL test","test",origin="codex-tui")
+            add(win,"Session","Codex",both_id,"Shared test","test",desktop="catalog")
+            add(linux,"Session","Codex",both_id,"Shared test","test",origin="cli")
+            add(linux,"Session","Codex",archived_id,"Archive test","test",origin="cli",archived=True)
+            add(win,"Session","Codex","new","Invalid test","test",origin="cli")
+        el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        el("#query").fill(windows_id)
+        el("#listView").click()
+        expect(el("#detail h2")).to_have_text("Windows test")
+        expect(el("#detail .firstRoute b")).to_have_text("Codex CLI (Windows)")
+        expect(el("#detail .firstRoute .resumeCommand")).to_have_text("codex resume "+windows_id)
+        el('#detail [data-why="Codex App"]').click()
+        el("#confirmSeen").click()
+        expect(el("#detail details.route .rating")).to_have_text("Confirmed")
+        expect(el("#detail .firstRoute b")).to_have_text("Codex CLI (Windows)")
+        el("#query").fill(archived_id)
+        expect(el("#detail .resumeCommand")).to_have_count(0)
+        before_open=page.evaluate("()=>data.items.map(r=>r.key).sort()")
+        with patch("manager.inspect_session",return_value=dict(messages=[],origin="Synthetic preview")), \
+                patch("manager.os.startfile",create=True) as launch:
+            for key in (linux_id,both_id):
+                el("#query").fill(key)
+                cmd="~/.local/bin/codex resume "+key
+                expect(el("#detail .firstRoute b")).to_have_text("Codex CLI (WSL) / example")
+                expect(el("#detail .firstRoute .resumeCommand")).to_have_text(cmd)
+                el("#detail [data-inspect]").click()
+                expect(el("#readerRoute .resumeCommand")).to_have_text(cmd)
+                expect(el("#openCodex")).to_be_hidden()
+                assert el("#openCodex").get_attribute("href") is None
+                if key==both_id:
+                    el("#readerSource").select_option(label="Windows")
+                    expect(el("#openCodex")).to_have_attribute("href","codex://threads/"+key)
+                    el("#readerSource").select_option(label="WSL / example")
+                    assert el("#openCodex").get_attribute("href") is None
+                el("#closeReader").click()
+            el("#query").fill("Invalid test")
+            expect(el("#detail .resumeCommand")).to_have_count(0)
+            el("#detail [data-inspect]").click()
+            expect(el("#destinations a[href]")).to_have_count(0)
+            expect(el("#openApp")).to_be_hidden()
+            el("#closeReader").click()
+            launch.assert_not_called()
+        el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        assert before_open==page.evaluate("()=>data.items.map(r=>r.key).sort()")
         # A tab opened against an older server must explain a missing script.
         page.route("**/reader.js",lambda r:r.fulfill(status=404,body=""))
         page.goto(server.url+"/")

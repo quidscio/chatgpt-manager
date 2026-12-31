@@ -83,13 +83,23 @@ Only supported user and assistant text appears. Assistant counts include progres
 
 #### Open the original conversation
 
-Open **Inspect conversation** and choose a destination above the preview. The buttons also work when the local record contains only metadata. No client opens until you choose one.
+Use **How to reopen** in Inventory, side-by-side comparisons and the Compare map. The recorded originating interface comes first when the evidence identifies one of the five interfaces. Otherwise the order is **Confirmed**, **Expected**, then **Possible** from **Where to look**. Ties favor a direct link or exact command, then a matching profile. Expand **Alternative** to see other supported choices.
+
+The desktop catalog can index a CLI session. The recorded Codex origin and its Windows or WSL profile take priority over indexing. An editor or extension can also be the origin. The ChatGPT cache does not distinguish App from Web origin. When both are equally rated and available, the app appears first. Confirming just Web puts Web first. A visibility check records where you saw the item. It does not establish where you started it.
+
+Choose **Inspect conversation** and then a destination above the preview. The buttons also work when the local record contains only metadata. No client opens until you choose one. If an ID occurs on two hosts, the preview starts with the preferred profile. Selecting the WSL copy removes the Windows desktop link.
 
 | Session | Open action |
 | --- | --- |
-| ChatGPT | **Open in ChatGPT Web** is a standard browser link. Click to open a new tab or right-click to copy the address. **Open in ChatGPT App** sends the same conversation ID to the registered Windows desktop launcher when available. |
-| Local Codex on Windows or a native host | **Open in Codex App** uses the [documented local thread link](https://learn.chatgpt.com/docs/app/commands). Accept the browser's app prompt if shown. A local ID alone does not supply a ChatGPT web link. |
-| WSL only, Codex export only or unsupported ID | Use **How to reopen**. The desktop link cannot establish the correct WSL host or local copy. |
+| ChatGPT App | **Open in ChatGPT App** sends the conversation ID to the registered Windows desktop launcher when available. Otherwise search the matching account and workspace by title. |
+| ChatGPT Web | **Open in ChatGPT Web** is a browser link. Click to open a new tab or right-click to copy the address. |
+| Codex App | **Open in Codex App** uses the [documented local thread link](https://learn.chatgpt.com/docs/app/commands) for the exact ID on Windows or a native host. For WSL-only conversations, check the connected host manually. |
+| Codex CLI (Windows) | In Windows PowerShell, check that the Windows profile matches the one shown. Run the displayed command manually if you want to resume that exact session. |
+| Codex CLI (WSL) | Use the Linux CLI inside the named distribution and match the displayed profile. The scan checks for an executable at `~/.local/bin/codex`, then checks the WSL command path. It skips candidates resolving under `/mnt/`. If neither qualifies, it withholds the command. |
+
+The CLI command uses [resume with a session UUID](https://learn.chatgpt.com/docs/developer-commands?surface=cli). Only a matching local profile can supply a command. The manager never runs it, supplies a prompt, chooses the latest session or forks a chat. It withholds commands for archived or conflicting archive records. If `CODEX_HOME` is unset, check the default `.codex` folder under your home directory on that host. File detection alone does not prove the CLI can resume a given session.
+
+For projects, locate the existing listing. The manager never opens a folder to recreate a project or uses a related project as a substitute. A matching name, folder or suggested pair cannot supply a conversation link. If a destination shows a blank chat, an unexpected title or a missing ID, stop before sending anything or creating a project. Check the profile, account, workspace and archive, then refresh the inventory.
 
 The private web address is `https://chatgpt.com/c/<conversation-id>`. The manager appends `?no_universal_links=1` to request that the link stay in the browser. Both destinations refer to the same ChatGPT history in the matching account and workspace. [Codex has separate history](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt). A local Codex thread ID alone cannot establish a ChatGPT web address. Neither action sends a prompt or creates a public share link.
 

@@ -156,6 +156,7 @@ const graph=(()=>{
     $('clearGroups').hidden=!keywords[kind];
   }
   function renderGraph(){
+    const active=$('conversation').open?chosen:'';
     if(version!==data){version=data;maps=inventory();chosen=''}
     groups=maps[kind];
     const old=pairs[kind]||[];
@@ -256,6 +257,7 @@ const graph=(()=>{
     $('mapSearch').value=query;
     $('mapSearch').oninput=e=>{query=e.target.value;drawList()};
     drawPlot();drawList();
+    if(active&&byId.has(active))inspect(active);
   }
   function drawPlot(){
     const columns=[{side:'A',title:'A only',keys:result.a},{side:'shared',title:'In both',keys:result.shared},
@@ -365,7 +367,7 @@ const graph=(()=>{
       (mate?'<div class="section"><b>Suggested pair</b><p>'+esc(mate.why)+'</p><button class="link" data-mate="'+esc(mate.key)+'">'+esc(getName(mate.key))+'</button>'+small(byId.get(mate.key).family+' / '+byId.get(mate.key).uid)+'</div>':'')+
       (r.links.length?'<h3>Project links</h3>'+r.links.map(link).join(''):'')+
       '<button class="compact graphStart" data-go="'+esc(key)+'">Open inventory record</button>'+
-      visibilitySummary(r)+'<h3>How to reopen</h3><p>'+esc(reopen(r))+'</p><h3>Source evidence</h3>'+evidence(r);
+      visibilitySummary(r)+reopen(r)+'<h3>Source evidence</h3>'+evidence(r);
     $('conversationBody').onclick=e=>{const mate=e.target.closest('[data-mate]');if(mate)inspect(mate.dataset.mate)};
     if(!$('conversation').open)$('conversation').showModal();
     $('conversation').scrollTop=0;

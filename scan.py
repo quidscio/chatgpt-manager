@@ -250,10 +250,29 @@ def chatgpt(home, settings, windows, scratch):
     return s
 
 
+def wsl_cli():
+    """Look for a Linux launcher without running a command from the user's PATH."""
+    # A non-interactive WSL PATH can find the Windows npm shim first.
+    try:
+        binary = Path.home() / ".local/bin/codex"
+        if (binary.is_file() and os.access(binary, os.X_OK)
+                and not os.path.realpath(binary).startswith("/mnt/")):
+            return "home"
+        found = shutil.which("codex")
+        if found and not os.path.realpath(found).startswith("/mnt/"):
+            return "path"
+    except (OSError, RuntimeError):
+        pass
+    return "unknown"
+
+
 def local(home, label, include_chat=False, *, platform="windows", scratch=None):
     home = Path(home).absolute()
     s = source(label, home)
     s["platform"] = platform
+    if platform == "wsl":
+        s["distro"] = os.getenv("WSL_DISTRO_NAME", "")
+        s["wslCli"] = wsl_cli()
     errors = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, AttributeError, RecursionError)
     settings, via = {}, ""
     try:
@@ -420,5 +439,4 @@ def local(home, label, include_chat=False, *, platform="windows", scratch=None):
 if __name__ == "__main__" and sys.argv[1:2] != ["--inspect"]:
     home = sys.argv[1] if len(sys.argv) > 1 else os.getenv("CODEX_HOME") or Path.home() / ".codex"
     results = local(home, "WSL", platform="wsl")
-    results[0]["distro"] = os.getenv("WSL_DISTRO_NAME", "")
     print(json.dumps(results))

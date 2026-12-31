@@ -14,7 +14,7 @@ from exports import inspect_export, read_export
 from inspection import inspect_session, read_profile
 from inventory import Store, assemble, folder_key, scan_all, scan_wsl
 from settings import ROOT, Settings, load_settings, startup
-from scan import add, local, source
+from scan import add, local, source, wsl_cli
 from manager import Manager, open_chatgpt
 from visibility import APP, CHAT, WEB, WINDOWS, WSL, INTERFACES
 
@@ -60,6 +60,27 @@ class Tests(unittest.TestCase):
         self.assertEqual(folder_key(r"\\?\C:\Apps\A"), folder_key("/mnt/c/apps/a/"))
         self.assertNotEqual(folder_key("/home/a"), folder_key("/home/A"))
         self.assertEqual(folder_key(r"\\?\UNC\Srv\Share"), folder_key("//srv/share"))
+
+    def test_wsl_cli_location(self):
+        # The checkout itself may be on /mnt/c. Model the resolved Linux home separately.
+        binary = self.root / ".local/bin/codex"
+        def resolve(path):
+            return "/home/test/.local/bin/codex" if path == binary else str(path)
+        with patch("scan.Path.home",return_value=self.root), patch("scan.shutil.which") as which, \
+                patch("scan.os.path.realpath",side_effect=resolve):
+            which.return_value = "/mnt/c/tools/codex"
+            self.assertEqual(wsl_cli(),"unknown")
+            which.return_value = "/usr/local/bin/codex"
+            self.assertEqual(wsl_cli(),"path")
+            binary.parent.mkdir(parents=True)
+            binary.touch(mode=0o755)
+            which.return_value = "/mnt/c/tools/codex"
+            with patch("scan.os.access",return_value=True):
+                self.assertEqual(wsl_cli(),"home")
+                with patch("scan.os.path.realpath",return_value="/mnt/c/tools/codex"):
+                    self.assertEqual(wsl_cli(),"unknown")
+            with patch("scan.os.access",return_value=False):
+                self.assertEqual(wsl_cli(),"unknown")
 
     @patch("inventory.subprocess.run")
     def test_wsl_selection(self, run):

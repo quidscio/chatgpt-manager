@@ -406,13 +406,123 @@ function summary(r) {
       small('Project updated / '+time(r.updated))+'</div>':'')+
     (a.decision?'<div class="box"><b>'+esc(a.decision)+'</b><p>'+esc([a.preferred?'Preferred - '+getName(a.preferred):'',a.aliases,a.notes].filter(Boolean).join('\n'))+'</p></div>':'');
 }
+const chatApp='ChatGPT App', codexApp='Codex App', chatWeb='ChatGPT Web';
+const windowsCli='Codex CLI (Windows)', wslCli='Codex CLI (WSL)';
+const cliPlatform={[windowsCli]:'windows',[wslCli]:'wsl'};
+const sessionId=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+
+// Only a matching product and ID can supply a destination. Folder hints,
+// similarly named projects and conversation pairs never participate.
+function reopenPlan(r){
+  const observations=r.observations.filter(o=>!o.referenceOnly);
+  if(r.family==='Manual')return {routes:[],note:'Local entry only. Use your notes to locate the original.'};
+  if(!observations.length)return {routes:[],note:'Only a reference to this ID was found. No listing to reopen.'};
+  const source=o=>data.sources[o.source];
+  const host=observations.find(o=>['windows','native'].includes(source(o).platform));
+  const linux=observations.find(o=>source(o).platform==='wsl');
+  const exact=session(r)&&sessionId.test(r.uid)&&r.key==='Session/'+r.family+'/'+r.uid;
+  const origins=new Set();
+  if(session(r))for(const o of observations){
+    const platform=source(o).platform;
+    if(r.family==='ChatGPT'){
+      if([chatApp,chatWeb].includes(o.origin))origins.add(o.origin);
+    }else if(r.family==='Codex'){
+      if(o.origin==='Codex Desktop')origins.add(codexApp);
+      if(['cli','codex_cli_rs','codex-tui'].includes(o.origin)){
+        if(platform==='windows')origins.add(windowsCli);
+        if(platform==='wsl')origins.add(wslCli);
+      }
+    }
+  }
+  const ranks={Confirmed:3,Expected:2,Possible:1};
+  const routes=[];
+  const names=r.family==='ChatGPT'?[chatApp,chatWeb]:[codexApp,windowsCli,wslCli,chatApp];
+  for(const name of names){
+    const cell=r.visibility?.[name];
+    if(!cell||!ranks[cell.status]||cell.relatedOnly)continue;
+    const platform=cliPlatform[name];
+    const origin=origins.size===1&&origins.has(name);
+    const route={name,origin,status:cell.status,label:name,rank:ranks[cell.status]+(origin?4:0)};
+    if(platform){
+      if(!session(r))continue;
+      const obs=platform==='wsl'?linux:host;
+      if(obs&&source(obs).platform===platform){
+        const s=source(obs);
+        route.profile=obs.source;
+        route.home=s.location;
+        if(platform==='wsl'&&s.distro)route.label+=' / '+s.distro;
+        if(exact&&!['Archived','Conflict'].includes(r.archive)&&
+            (platform==='windows'||['home','path'].includes(s.wslCli))){
+          const exe=platform==='wsl'&&s.wslCli==='home'?'~/.local/bin/codex':'codex';
+          route.command=exe+' resume '+r.uid;
+        }
+      }
+    }else if(name===codexApp){
+      if(host){
+        route.profile=host.source;
+        route.label+=' / '+source(host).label;
+        if(exact)route.href='codex://threads/'+r.uid;
+      }else if(linux){
+        route.label+=' / '+source(linux).label;
+        route.remote=true;
+      }
+    }else if(exact&&r.family==='ChatGPT'){
+      if(name===chatWeb)route.href='https://chatgpt.com/c/'+r.uid+'?no_universal_links=1';
+      if(name===chatApp&&data.chatgptLauncher)route.launch=true;
+    }
+    routes.push(route);
+  }
+  // On a tie prefer a direct target, then a profile we actually scanned.
+  const direct=route=>route.href||route.launch||route.command?2:route.profile!==undefined?1:0;
+  routes.sort((a,b)=>b.rank-a.rank||direct(b)-direct(a));
+  let note='';
+  if(!routes.length)note='No supported destination for this record. Check its source before continuing.';
+  else if(session(r)&&!origins.size){
+    if(r.family==='ChatGPT')note='App or Web origin unknown. Use the same account and workspace.';
+    else{
+      const labels=unique(observations.map(o=>o.origin));
+      note=labels.length?'Other recorded origin - '+labels.join(', ')+'.':'Origin unknown. Ranked by visibility.';
+    }
+  }else if(origins.size>1)note='Origins differ across profiles. Check the profile before continuing.';
+  return {routes,note};
+}
+
+function routeInstructions(r,route){
+  const archived=r.archive==='Archived', conflict=r.archive==='Conflict';
+  if(project(r)){
+    return esc((route.remote?'Select the connected WSL host. ':'')+
+      'Find the existing project "'+r.name+'" in Projects. Check its ID before using it.');
+  }
+  if(archived||conflict)return conflict?'Archive records disagree. Check history and archived chats first.':
+    'Find this conversation in archived chats. Leave it archived to preserve its current state.';
+  if(cliPlatform[route.name]){
+    if(route.profile===undefined)return 'No matching ID in the scanned profile. Check the existing history manually.';
+    const wsl=route.name===wslCli;
+    const place=wsl?'Use the Linux CLI inside this distribution.':'Use Windows PowerShell.';
+    const profile='<small>Check that CODEX_HOME matches this profile</small><code>'+esc(route.home)+'</code>';
+    if(!route.command)return place+profile+small(wsl&&sessionId.test(r.uid)?
+      'Linux launcher unverified. Check the installed CLI before resuming.':'No supported session ID for a resume command.');
+    return place+profile+'<small>Manual resume only. Compatibility unverified.</small><code class="resumeCommand">'+esc(route.command)+'</code>';
+  }
+  const linked=r.state==='Linked'&&byId.get(r.links[0]);
+  const location=linked&&linked.observations.some(o=>!o.referenceOnly)?' under "'+linked.name+'"':' in history';
+  const find=route.remote?'Check this title on the connected WSL host. Desktop access is unverified.':
+    'Find this title'+location+'.';
+  return esc(find)+(route.href||route.launch?' Or choose <strong>Inspect conversation</strong> &gt; <strong>Open in '+esc(route.name)+'</strong>.':'');
+}
+
 function reopen(r){
-  if(r.family==='Manual')return 'Local entry only. Use your notes to locate the original.';
-  if(r.family==='ChatGPT')return 'Search the matching ChatGPT account and workspace by '+(project(r)?'project name.':'chat title. Check archived chats if missing.');
-  if(session(r)&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(r.uid)&&
-      r.observations.some(o=>['windows','wsl','native'].includes(data.sources[o.source].platform)))
-    return 'In the matching local Codex profile, try codex resume '+r.uid;
-  return 'In Codex, search for the name or open the matching folder and check history.';
+  const {routes,note}=reopenPlan(r);
+  return '<section class="section reopen"><h3>How to reopen</h3>'+(note?small(note):'')+
+    routes.map((route,i)=>{
+      const heading='<b class="routeLabel">'+esc(route.label)+'</b>'+badge(route.status);
+      const body='<div class="routeSteps">'+routeInstructions(r,route)+'</div>';
+      return i?'<details class="route"><summary>Alternative - '+heading+'</summary>'+body+'</details>':
+        '<div class="route firstRoute"><small>'+(route.origin?'Recorded origin':'First choice by visibility')+
+        '</small><div class="row">'+heading+'</div>'+body+'</div>';
+    }).join('')+
+    (routes.length?small('If the original is missing, stop and check the account or profile. Do not create a replacement.'):'')+
+    '</section>';
 }
 function detail() {
   const r=byId.get(selected);
@@ -425,14 +535,14 @@ function detail() {
   $('detail').innerHTML=summary(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
     (project(r)?'<button class="compact graphStart" data-map="'+esc(r.key)+'">Compare conversations</button>':'')+
     '<div class="section row"><div>'+esc(sources(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
-    visibilitySummary(r)+
+    visibilitySummary(r)+reopen(r)+
     (r.links.length?'<h3>'+r.state+' project IDs</h3>'+r.links.map(link).join(''):'')+
     (related?'<div class="section"><h3>Related records</h3>'+related+'</div>':'')+
     (project(r)?'<div class="section"><h3>Linked sessions ('+linked.length+')</h3>'+
       (linked.map(id=>'<div class="match">'+link(id)+small(date(byId.get(id).updated)+' / '+byId.get(id).observations.filter(o=>o.links.includes(r.uid)).map(o=>o.via).join(', '))+'</div>').join('')||
        '<p>No confirmed links in this inventory. Coverage may be incomplete.</p>')+'</div>':'')+
     (r.hints.length?'<details><summary>Folder hints ('+r.hints.length+')</summary><p>Same folder or a subfolder. Membership unconfirmed.</p>'+r.hints.map(id=>link(id)+paths(byId.get(id))).join('')+'</details>':'')+
-    '<div class="section"><h3>How to reopen</h3><p>'+esc(reopen(r))+'</p><h3>Source evidence</h3>'+evidence(r)+'</div>';
+    '<div class="section"><h3>Source evidence</h3>'+evidence(r)+'</div>';
 }
 function drawComparison(other,first=selected){
   $('comparison').dataset.first=first;
@@ -442,7 +552,7 @@ function drawComparison(other,first=selected){
   $('pair').innerHTML=[first,other].map(id=>{
     const r=byId.get(id);
     const why=r.related[id===first?other:first]||[];
-    return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(projects?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+evidence(r)+'</article>';
+    return '<article>'+summary(r)+why.map(reason=>tag(reason)).join(' ')+(projects?'<p><button data-prefer="'+esc(id)+'">Prefer this project</button></p>':'')+visibilitySummary(r)+reopen(r)+evidence(r)+'</article>';
   }).join('');
 }
 function showSources(){

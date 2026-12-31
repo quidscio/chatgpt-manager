@@ -86,7 +86,8 @@ const reader=(()=>{
       if(controller===request)$('readerStatus').textContent=e.message;
     }
   }
-  $('readerSource').onchange=$('readAgain').onclick=()=>read();
+  $('readerSource').onchange=()=>{destinations(record);read()};
+  $('readAgain').onclick=()=>read();
   $('readHistory').onclick=()=>read(null,true);
   $('chooseExport').onclick=()=>$('readerFile').click();
   $('readerFile').onchange=e=>{const file=e.target.files[0];if(file)read(file)};
@@ -95,22 +96,33 @@ const reader=(()=>{
   $('prevMessages').onclick=()=>{page--;draw()};
   $('nextMessages').onclick=()=>{page++;draw()};
   $('closeReader').onclick=()=>dialog.close();
-  function destinations(r,profiles){
-    const id=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(r.uid);
-    const chat=id&&r.family==='ChatGPT';
-    const local=id&&r.family==='Codex'&&profiles.some(i=>['windows','native'].includes(data.sources[i].platform));
-    $('openWeb').hidden=!chat;
-    if(chat)$('openWeb').href='https://chatgpt.com/c/'+r.uid+'?no_universal_links=1';
-    $('openApp').hidden=!chat||!data.chatgptLauncher;
+  function destinations(r,plan=reopenPlan(r)){
+    const selected=$('readerSource').value;
+    const choices=plan.routes.filter(route=>route.profile===undefined||String(route.profile)===selected);
+    const first=choices[0];
+    const tools=$('destinations').querySelector('.readerTools');
+    $('openWeb').hidden=$('openApp').hidden=$('openCodex').hidden=true;
+    $('openWeb').removeAttribute('href');
+    $('openCodex').removeAttribute('href');
     $('openApp').disabled=false;
-    $('openCodex').hidden=!local;
-    if(local)$('openCodex').href='codex://threads/'+r.uid;
-    $('openStatus').textContent=chat?
-      (data.chatgptLauncher?'Both open the same ChatGPT conversation. ':'Windows desktop launcher unavailable. ')+
-      'Use the matching account and workspace.':
-      local?'Opens this ID in the desktop profile. Local Codex sessions have no verified web link.':
-      profiles.length&&id?'WSL only. A desktop route to this host is unverified. See How to reopen in the details.':
-      'No verified direct link. See How to reopen in the details.';
+    for(const route of choices){
+      if(!route.href&&!route.launch)continue;
+      const button=$(route.launch?'openApp':route.name===chatWeb?'openWeb':'openCodex');
+      if(route.href)button.href=route.href;
+      button.hidden=false;
+      tools.append(button);
+    }
+    $('readerRoute').innerHTML=first?
+      '<b>'+esc(first.label)+'</b> / '+esc(first.origin?'Recorded origin':first.status)+
+      (cliPlatform[first.name]?'<div class="routeSteps">'+routeInstructions(r,first)+'</div>':''):'';
+    const canOpen=choices.some(c=>c.href||c.launch);
+    $('openStatus').textContent=[plan.note,
+      r.family==='ChatGPT'&&!data.chatgptLauncher?'ChatGPT App launcher unavailable.':'',
+      canOpen&&first.command?'The desktop link is an alternative.':'',
+      canOpen?'Open targets this ID. If you see a blank chat, stop before sending anything.':
+        first?.command?'Run the command manually. Stop if the original conversation is missing.':
+        'No direct link for this profile. See How to reopen in the details.'
+    ].filter(Boolean).join(' ');
   }
   $('openCodex').onclick=()=>{
     $('openStatus').textContent='Choose Open if prompted. If the chat is missing, check the desktop profile and archive.';
@@ -138,22 +150,25 @@ const reader=(()=>{
     $('readerSource').replaceChildren();
     $('openWeb').removeAttribute('href');
     $('openCodex').removeAttribute('href');
-    $('openStatus').textContent='';
+    $('readerRoute').textContent=$('openStatus').textContent='';
   };
   function open(r){
     record=r;
     $('readerTitle').textContent=r.name;
     $('readerId').textContent=r.family+' / '+r.uid;
-    const profiles=[...new Set(r.observations.map(o=>o.source))].filter(i=>
+    const profiles=[...new Set(r.observations.filter(o=>!o.referenceOnly).map(o=>o.source))].filter(i=>
       r.family==='Codex'&&['windows','wsl','native'].includes(data.sources[i].platform));
     const source=$('readerSource');
-    destinations(r,profiles);
+    const plan=reopenPlan(r);
     source.replaceChildren(...profiles.map(i=>new Option(data.sources[i].label,i)));
+    const preferred=plan.routes.find(route=>profiles.includes(route.profile));
+    if(preferred)source.value=String(preferred.profile);
+    destinations(r,plan);
     source.hidden=$('readAgain').hidden=!profiles.length;
     $('readerGuide').textContent='Visible text only. History may be incomplete. An export ZIP, JSON or JSONL is checked locally for this ID without saving an import.';
     dialog.showModal();
     if(profiles.length)read();
-    else $('readerStatus').textContent='Only metadata is available here. Choose an export for a local preview. '+reopen(r);
+    else $('readerStatus').textContent='Only metadata is available here. Choose an export for a local preview.';
   }
   return {open};
 })();

@@ -94,6 +94,16 @@ mark{background:#ffdf8c;color:#402e08;border-radius:2px}
 code,.mono{font:12px/1.6 Consolas,monospace;white-space:pre-wrap;display:block;color:#42555c;margin-top:5px}
 .section{border-top:1px solid var(--line);padding-top:14px;margin-top:17px}
 .section>h3:first-child{margin-top:0}
+.reopen .route{margin:7px 0;font-size:13px}
+.firstRoute{padding:10px 12px;border-left:3px solid var(--teal);background:#edf7f5;border-radius:6px}
+.firstRoute>small{font-weight:650;color:var(--teal);margin:0 0 3px}
+.firstRoute .row{flex-wrap:wrap;gap:5px}
+.reopen summary{color:var(--teal);font-weight:450;padding:4px 0}
+.reopen summary .rating{margin-left:8px}
+.routeSteps{margin-top:4px}
+.resumeCommand{background:white;border:1px solid var(--line);border-radius:5px;padding:6px 8px;user-select:all;overflow-wrap:anywhere}
+#readerRoute{font-size:13px;margin-bottom:5px}
+#readerRoute:empty{display:none}
 .box{margin-top:10px;border-radius:7px;background:#f4f7f7;padding:11px;font-size:13px}
 .box p{white-space:pre-wrap}
 .link{padding:2px 0;text-align:left;background:none;border:0;color:var(--teal);overflow-wrap:anywhere;display:block;max-width:100%}
