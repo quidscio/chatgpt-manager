@@ -395,6 +395,7 @@ async function load(action,body='',headers={}) {
     }
     $('editor').close();
     render();
+    return true;
   } catch(e) {
     if(!data)$('summary').textContent='Inventory unavailable.';
     $('status').textContent=$('error').textContent=$('whyError').textContent=e.message;
@@ -650,7 +651,7 @@ function detail() {
     '<div class="row match"><div>'+link(id)+small(recordMeta(byId.get(id))+' / '+why.join(' / '))+'</div><button data-compare="'+esc(id)+'">Compare</button></div>').join('');
   const linked=r.linked.map(k=>byId.get(k)).sort(recordOrder($('sort').value)).map(t=>t.key);
   const matches=matchLines(r,searchQuery($('query').value),true);
-  $('detail').innerHTML=summary(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
+  $('detail').innerHTML=summary(r)+sectionMove.controls(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
     (project(r)?'<button class="compact graphStart" data-map="'+esc(r.key)+'">Compare conversations</button>':'')+
     organization.companions(r)+
     '<div class="section row"><div>'+esc(sourceHint(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
@@ -825,6 +826,7 @@ document.onclick=e=>{
   const b=e.target.closest('button');
   if(!b || busy)return;
   const d=b.dataset;
+  if(b.id==='prepareMove'){sectionMove.prepare(byId.get(selected));return}
   if('sourceIndex' in d||'showSources' in d){
     if(view!=='Sources'){
       view='Sources';page=0;selected='';matrixMode=false;
@@ -969,5 +971,6 @@ function openMatrixLink(){
 }
 window.addEventListener('hashchange',openMatrixLink);
 organization.init();
+sectionMove.init();
 openMatrixLink();
 load('inventory');

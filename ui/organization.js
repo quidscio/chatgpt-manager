@@ -190,3 +190,135 @@ const organization=(()=>{
   return {build,matches,eligible,companionMatch,placement,labels,companions,tools,sectionList,init,
     groups:()=>groups};
 })();
+
+// Manager cannot call the native project-section tool. Prepare a single, ID-only
+// request, keep a comparison snapshot in this tab and check a fresh scan afterward.
+const sectionMove=(()=>{
+  const uuid=/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+  const sectionId=g=>g.id.slice(g.id.lastIndexOf('/')+1);
+  const scope=g=>g.id.slice(0,g.id.lastIndexOf('/'));
+  let plan;
+  function inspect(r){
+    if(!r||!project(r))return {reason:'The selected project is missing.'};
+    const local=r.family==='Codex';
+    const obs=r.observations.filter(o=>!o.referenceOnly&&
+      (local?o.desktop==='local-projects':r.family==='ChatGPT'&&o.desktop==='sidebar'));
+    if(!obs.length)return {reason:'No desktop listing found. Check the project in the desktop app and refresh.'};
+    // Desktop list_projects can use the original key from local-projects even
+    // when the inventory uses a newer app-server ID. Never match by display name.
+    const aliases=unique(obs.flatMap(o=>o.aliases));
+    const nativeId=local&&aliases.length?aliases[0]:r.uid;
+    if(aliases.length>1||!(local?uuid.test(nativeId):/^g-p-[a-f\d]{32}$/i.test(nativeId)))
+      return {reason:'No unambiguous desktop project ID. Verify the project in the app.'};
+    const accounts=unique(obs.map(o=>o.account));
+    const placed=r.placements.filter(p=>!p.other&&p.isDirect);
+    if(placed.some(p=>p.id==='pinned'))return {reason:'This project is pinned. Check its pin in the desktop app before changing sections.'};
+    if(placed.length>1||accounts.length>1)return {reason:'Multiple placements or accounts found. Check the desktop sidebar first.'};
+    const custom=organization.groups().filter(g=>!g.other&&g.id!=='pinned');
+    const valid=custom.filter(g=>g.id.includes('/')&&uuid.test(sectionId(g))&&(!accounts.length||scope(g)===accounts[0]));
+    if(new Set(valid.map(scope)).size>1)return {reason:'Several desktop accounts have sections. The project account is unclear.'};
+    const from=placed[0]&&valid.find(g=>g.id===placed[0].id);
+    if(placed.length&&!from)return {reason:'Current section could not be identified. Check the desktop sidebar.'};
+    const targets=valid.filter(g=>g!==from&&custom.filter(v=>sectionId(v)===sectionId(g)).length===1);
+    return {key:r.key,name:r.name,kind:local?'local Codex':'ChatGPT',nativeId,from,targets,
+      account:accounts[0]||'',links:[...r.linked].sort(),checked:data.sources[obs[0].source].checked};
+  }
+  function controls(r){
+    if(!project(r))return '';
+    const info=inspect(r);
+    const why=info.reason||(!info.targets.length?(info.from?'Already in '+info.from.name+'. No other eligible custom section was found.':
+      'No eligible desktop section found. Check your sections in the app and refresh.'):'');
+    return '<div class="moveActions"><div class="actions">'+
+      '<button class="compact" disabled aria-describedby="moveHelp">Move to section</button>'+
+      '<button id="prepareMove" class="compact" '+(why?'disabled':'')+'>Prepare move</button></div>'+
+      '<small id="moveHelp">'+esc(why||'Direct moves require the desktop app. Prepare a request for Codex, then verify the result here.')+'</small></div>';
+  }
+  function message(text,warn=false){
+    $('moveResult').textContent=text;
+    $('moveResult').classList.toggle('caution',warn);
+  }
+  function preview(){
+    const {name,kind,nativeId,from,links,checked,targets}=plan;
+    const target=targets.find(g=>g.id===$('moveDest').value);
+    plan.target=target;
+    $('moveName').textContent=name;
+    $('moveFrom').textContent=kind+' / Desktop ID ...'+nativeId.slice(-8)+' / Checked '+time(checked);
+    $('movePreview').textContent=target?
+      (from?from.name:'Projects')+' to '+target.name+' / '+links.length+' linked session'+(links.length===1?'':'s')+'. Only the sidebar placement should change.':
+      'Choose an existing desktop section.';
+    // No user-controlled names, notes, paths or account IDs go into the request.
+    $('moveRequest').value=target?'Move only the existing '+kind+' project with desktop ID '+nativeId+
+      ' to the existing desktop sidebar section with ID '+sectionId(target)+'. Verify both IDs first. Stop if uncertain, pinned or '+
+      (from?'no longer in section '+sectionId(from):'already in a custom section')+
+      '. Change only that project placement. Do not create, rename or delete anything or change chats, folders or pins. Verify the result.':'';
+    $('copyMove').disabled=$('verifyMove').disabled=!target;
+    $('moveDescription').textContent=target?'Move preview / '+name+' to '+target.name:'';
+    $('moveReminder').hidden=!target;
+    message('');
+  }
+  function prepare(r){
+    const info=inspect(r);
+    if(info.reason||!info.targets.length)return;
+    plan=info;
+    const picker=$('moveDest');
+    picker.disabled=$('moveRequest').disabled=false;
+    picker.replaceChildren(new Option('Choose a section',''));
+    for(const g of info.targets){
+      const repeated=info.targets.some(o=>o!==g&&o.name===g.name);
+      picker.add(new Option(g.name+(repeated?' / '+sectionId(g).slice(-8):''),g.id));
+    }
+    if(info.targets.length===1)picker.selectedIndex=1;
+    preview();
+    $('sectionMove').showModal();
+  }
+  async function copy(){
+    if(!plan?.target||!$('moveRequest').value)return;
+    const request=$('moveRequest').value;
+    try{
+      await navigator.clipboard.writeText(request);
+      if(request===$('moveRequest').value)message('Copied. Send it in Codex only when ready. Manager has made no changes.');
+    }catch{
+      $('moveRequest').select();
+      message('Clipboard access unavailable. Copy the selected request manually.',true);
+    }
+  }
+  async function verify(){
+    if(!plan?.target||busy)return;
+    const before=plan, to=before.target;
+    $('moveDest').disabled=$('verifyMove').disabled=$('copyMove').disabled=$('moveRequest').disabled=true;
+    message('Refreshing the local inventory...');
+    const ok=await load('refresh');
+    if(plan!==before)return;
+    $('verifyMove').disabled=false;
+    if(!ok){message('Refresh failed. Placement is unverified. Retry the check before requesting another move.',true);return}
+    const current=inspect(byId.get(before.key));
+    const target=organization.groups().find(g=>g.id===to.id);
+    if(current.reason||!target||current.nativeId!==before.nativeId||current.account!==before.account||
+       current.name!==before.name||target.name!==to.name){
+      message('Could not verify the same project and section. Check the desktop app before taking further action.',true);return;
+    }
+    if(current.from?.id!==to.id){
+      if(current.from?.id===before.from?.id&&current.targets.some(g=>g.id===to.id)){
+        $('moveDest').disabled=$('copyMove').disabled=$('moveRequest').disabled=false;
+      }
+      message('The refreshed snapshot does not show this project in '+to.name+'. Check the app, then refresh again.',true);
+      return;
+    }
+    const same=JSON.stringify(before.links)===JSON.stringify(current.links);
+    message('Verified in the desktop snapshot. '+current.name+' is in '+to.name+'. '+
+      (same?'Linked session IDs unchanged ('+current.links.length+').':'The linked session IDs have changed. Review the project in Inventory.'),!same);
+    $('moveReminder').hidden=true;
+  }
+  function init(){
+    $('moveDest').onchange=preview;
+    $('copyMove').onclick=copy;
+    $('verifyMove').onclick=verify;
+    $('closeMove').onclick=()=>$('sectionMove').close();
+    $('resumeMove').onclick=()=>$('sectionMove').showModal();
+    $('forgetMove').onclick=()=>{plan=null;$('moveReminder').hidden=true};
+    $('sectionMove').addEventListener('close',()=>{
+      if($('moveReminder').hidden)plan=null;
+    });
+  }
+  return {controls,prepare,init};
+})();

@@ -17,7 +17,7 @@
   <div class="identity">
     <img src="/chatgpt.png" width="34" height="34" alt="" title="ChatGPT app icon by OpenAI">
     <div class="brand">ChatGPT/Codex Project Library</div>
-    <span class="version" title="Application version (local time)">Version 20261231-134646</span>
+    <span class="version" title="Application version (local time)">Version 20261231-140033</span>
   </div>
   <span class="spacer"></span><span class="private">Local only</span>
   <button id="refresh">Refresh local</button><button id="import">Import export</button>
@@ -40,6 +40,11 @@
     <kbd>/</kbd>
   </div>
   <nav id="nav" aria-label="Inventory"></nav>
+  <div id="moveReminder" hidden>
+    <span id="moveDescription"></span>
+    <button id="resumeMove" class="compact">Review or verify move</button>
+    <button id="forgetMove" class="compact">Dismiss</button>
+  </div>
   <section id="filters" hidden>
     <select id="src" aria-label="Source"></select>
     <select id="desktopGroup" aria-label="Desktop section" hidden></select>
@@ -104,6 +109,22 @@
   <section id="sources" hidden></section>
   <section id="explore" hidden aria-label="Conversation comparison"></section>
 </main>
+<dialog id="sectionMove" aria-labelledby="moveHeading" closedby="any">
+  <div class="row"><h2 id="moveHeading">Move a desktop project</h2><button id="closeMove">Close</button></div>
+  <h3 id="moveName"></h3>
+  <small id="moveFrom"></small>
+  <label>Destination section<select id="moveDest"></select></label>
+  <div class="box" id="movePreview"></div>
+  <p>In the desktop app, open the project's menu and choose <b>Section</b>, then the destination above. Or copy the request below and send it in an existing Codex App chat.</p>
+  <label for="moveRequest">Request for Codex</label>
+  <textarea id="moveRequest" rows="6" readonly spellcheck="false"></textarea>
+  <small>Copying sends nothing. Sending the request in Codex authorizes the sidebar move. Keep this tab open to verify it.</small>
+  <div class="actions">
+    <button id="copyMove" class="primary">Copy request</button>
+    <button id="verifyMove">Refresh and verify</button>
+  </div>
+  <p id="moveResult" role="status"></p>
+</dialog>
 <dialog id="editor"><form id="form">
   <div class="row"><h2 id="heading"></h2><button type="button" id="cancel">Close</button></div>
   <div id="fields"></div>

@@ -71,6 +71,16 @@ Open [Sections](http://127.0.0.1:8765/#sections) to expand or collapse the deskt
 
 Choose a group in **All desktop sections** and switch to **Sessions** to see its conversations, including those reached through projects. The filter also works in List and Visibility matrix. Search includes recorded section names. **Select expanded rows** checks only the visible groups. CSV includes all matching records, once per ID, even in collapsed groups. **Compare sections** opens the conversation map. Desktop placements never set Web pins or Web visibility.
 
+#### Prepare a desktop section move
+
+The Manager can prepare and verify a move of one existing desktop project. **Move to section** is disabled because this local server has no supported command for placing a whole project in a desktop sidebar section. The [Codex app server](https://learn.chatgpt.com/docs/app-server) describes section moves for individual threads. Moving a thread would change a different item.
+
+1. In Inventory, select the project row to show its details. **Prepare move** uses the focused project only, regardless of which boxes are checked. Choose an existing destination. A sole eligible section is preselected. **Other desktop projects** is a calculated group. Pins and the current section are excluded as destinations.
+2. Review the project, destination and current linked session count. Change the placement using the desktop project's **Section** menu, or use **Copy request** and send it in an existing Codex App chat when ready. Sending the request authorizes the change. Manager never sends it. The request uses the desktop project and section IDs. The local project ID can differ from its Inventory ID. No project name, path, account ID, note or conversation text is copied.
+3. Return to **Refresh and verify** in the preview. Closing the preview leaves **Review or verify move** in this tab. Verification refreshes the inventory and checks the placement and linked session IDs. An inconclusive check is a reason to inspect the desktop app before asking for another move. This checks the desktop snapshot only. Web placement remains unverified.
+
+The preview is temporary. Dismissing the reminder, starting another preview or reloading the tab drops the previous comparison. These actions cannot undo a native change. If the project is pinned, its identity or account is ambiguous, or no suitable section was found, **Prepare move** is disabled with an explanation. Check desktop settings, then choose **Refresh local**.
+
 #### Companion projects and Web checks
 
 Open [Companions](http://127.0.0.1:8765/#companions) for one row per named ChatGPT or Codex project record. The summary counts relationships across the entire inventory. Filtering changes the rows below it. A ChatGPT project may already appear on both Web and desktop. A local Codex project can refer to that ChatGPT project by ID. [OpenAI's project guide](https://learn.chatgpt.com/docs/projects?surface=app) describes the combined desktop listing, local folders and separate histories.

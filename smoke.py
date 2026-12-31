@@ -797,6 +797,68 @@ with tempfile.TemporaryDirectory() as tmp, patch("manager.scan_all", return_valu
         el("#refresh").click()
         expect(el("#refresh")).to_be_enabled()
         assert before_open==page.evaluate("()=>data.items.map(r=>r.key).sort()")
+        # Prepare a desktop project handoff. Simulate the native change in the
+        # fixture only. The browser may refresh, but must not submit a move.
+        canonical, legacy, group_id = (str(uuid4()) for _ in range(3))
+        chat_project="g-p-"+uuid4().hex
+        section=dict(id="account/"+group_id,name="Work items",keys=[],missing=0)
+        with server.lock:
+            add(win,"Project","Codex",canonical,"Planner example","test",aliases=[legacy],
+                folders=["C:/private/folder"],desktop="local-projects")
+            add(win,"Session","Codex","task","Sample task","test",links=[canonical])
+            add(chat,"Project","ChatGPT",chat_project,"Planner example","test",account="account",desktop="sidebar")
+            win["sections"].append(section)
+        page.evaluate("""() => Object.defineProperty(navigator,'clipboard',{
+          value:{writeText:async value=>{window.testCopy=value}},configurable:true})""")
+        calls=[]
+        def record_actions(request):
+            if request.method=="POST":
+                calls.append(request.url)
+        page.on("request",record_actions)
+        el("#refresh").click()
+        expect(el("#refresh")).to_be_enabled()
+        el("#query").fill("Planner example")
+        el("[data-tab=Project]").click()
+        el('#list [data-id="Project/Codex/'+canonical+'"]').click()
+        expect(el("#detail .moveActions button").first).to_be_disabled()
+        el("#prepareMove").click()
+        expect(el("#moveDest option:checked")).to_have_text("Work items")
+        request=el("#moveRequest").input_value()
+        assert legacy in request and group_id in request and canonical not in request
+        assert all(s not in request for s in ("Planner example","account/","private","Sample task",chat_project))
+        el("#copyMove").click()
+        expect(el("#moveResult")).to_contain_text("Copied")
+        assert page.evaluate("window.testCopy")==request
+        page.mouse.click(2,2)
+        el("#resumeMove").click()
+        expect(el("#moveRequest")).to_have_value(request)
+        page.route("**/refresh",lambda r:r.abort("connectionrefused"),times=1)
+        el("#verifyMove").click()
+        expect(el("#moveResult")).to_contain_text("Refresh failed")
+        el("#verifyMove").click()
+        expect(el("#moveResult")).to_contain_text("does not show")
+        with server.lock:
+            section["keys"].append("Project/Codex/"+canonical)
+        el("#verifyMove").click()
+        expect(el("#moveResult")).to_contain_text("Linked session IDs unchanged (1)")
+        expect(el("#copyMove")).to_be_disabled()
+        el("#closeMove").click()
+        expect(el("#moveReminder")).to_be_hidden()
+        expect(el("#prepareMove")).to_be_disabled()
+        expect(el("#moveHelp")).to_contain_text("Already in Work items")
+        el('#list [data-id="Project/ChatGPT/'+chat_project+'"]').click()
+        el("#prepareMove").click()
+        expect(el("#moveDest")).to_be_enabled()
+        assert chat_project in el("#moveRequest").input_value()
+        with server.lock:
+            section["keys"].append("Project/ChatGPT/"+chat_project)
+            add(chat,"Session","ChatGPT","newchat","Example","catalog",links=[chat_project])
+        el("#verifyMove").click()
+        expect(el("#moveResult")).to_contain_text("session IDs have changed")
+        el("#closeMove").click()
+        expect(el("#prepareMove")).to_be_disabled()
+        assert calls and all(url==server.url+"/refresh" for url in calls)
+        page.remove_listener("request",record_actions)
         # A tab opened against an older server must explain a missing script.
         page.route("**/reader.js",lambda r:r.fulfill(status=404,body=""))
         page.goto(server.url+"/")
