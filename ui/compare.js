@@ -21,7 +21,7 @@ const graph=(()=>{
     const sessions=data.items.filter(session).sort(order);
     features=new Map(sessions.map(r=>[r.key,signature(r)]));
     const ps=data.items.filter(project).sort((a,b)=>a.name.localeCompare(b.name)||a.key.localeCompare(b.key));
-    const projects=ps.map(r=>group(r.key,r.name+' / '+r.family+' / '+r.uid.slice(-8),r.linked,'Direct project assignments',[r.key]));
+    const projects=ps.map(r=>group(r.key,recordLabel(r),r.linked,'Direct project assignments',[r.key]));
     const sources=[],sections=[];
     function source(id,name,include,note,allowEmpty=false){
       const rows=sessions.filter(r=>r.observations.some(include));
@@ -111,7 +111,14 @@ const graph=(()=>{
     return {a,b,shared,matches,used};
   }
   function open(type,a='',b=''){
-    if(view!=='Compare'&&type==='projects')keywords.projects=$('query').value;
+    if(type==='projects'){
+      const checked=selectedProjectPair();
+      if(view!=='Compare')keywords.projects=$('query').value;
+      // A focused project may be B. Keep check order unless an explicit pair was requested.
+      if(checked&&!b&&(!a||checked.includes(a)))[a,b]=checked;
+      if(a&&b&&[a,b].some(id=>!matchesQuery(byId.get(id),searchQuery(keywords.projects))))
+        keywords.projects='';
+    }
     kind=type;view='Compare';matrixMode=false;
     if(a)pairs[kind]=[a,b];
     reset();render();
@@ -144,7 +151,7 @@ const graph=(()=>{
         const g=groups[j];
         const active=g.id===current;
         if(!hits[j]&&!active)return;
-        const option=new Option(g.name+' ('+g.ids.size+')',String(j),active,active);
+        const option=new Option(g.name+' ('+g.ids.size+')',g.id,active,active);
         option.hidden=!hits[j];
         if(option.hidden)hidden.push(side);
         picker.add(option);
@@ -195,7 +202,12 @@ const graph=(()=>{
     for(const {x,y,why} of result.matches){
       lookup.set(x,{key:y,why});lookup.set(y,{key:x,why});
     }
+    const checked=kind==='projects'&&selectedProjectPair();
+    const selection=checked?(checked[0]===first.id&&checked[1]===second.id?
+      '<span class="tag green" id="fromInventory">Inventory selection</span>':
+      '<button class="compact" data-use-selection>Use Inventory selection</button>'):'';
     const select=(g,side)=>'<label><span><i class="dot '+side+'"></i>Group '+side+' / '+g.ids.size+'</span>'+
+      (kind==='projects'?'<span class="sourceHint">'+esc(sourceHint(byId.get(g.id)))+'</span>':'')+
       '<select id="group'+side+'" title="'+esc(g.name)+'"></select></label>';
     const related=byId.get(first.id)?.related[second.id]||[];
     const linkDirection=related.find(v=>v==='Refers to'||v==='Referred to by');
@@ -207,7 +219,7 @@ const graph=(()=>{
     const n=result.shared.length+result.matches.length;
     const options=Object.entries(rules).map(([v,label])=>'<option value="'+v+'" '+(v===rule?'selected':'')+'>'+label+'</option>').join('');
     const rankedItems=suggestions.slice(0,6).map(({g,shared,suggested,count})=>'<button data-suggest="'+groups.indexOf(g)+'" aria-pressed="'+(second===g)+'"><span>'+esc(g.name)+'</span><b>'+shared+' shared / '+suggested+' paired / '+percent(count,g.ids.size)+' of B</b></button>').join('');
-    const members=g=>g.projects.map(k=>'<button class="link" data-go="'+esc(k)+'">'+esc(getName(k)+' / '+byId.get(k).family)+'</button>').join('');
+    const members=g=>g.projects.map(k=>'<button class="link" data-go="'+esc(k)+'">'+esc(recordLabel(byId.get(k)))+'</button>').join('');
     const sections=kind==='sections'?'<details><summary>Projects in these sections</summary><div class="sectionMembers">'+[first,second].map(g=>'<div><b>'+esc(g.name)+'</b>'+small(g.note)+members(g)+'</div>').join('')+'</div></details>':'';
     const groupFilter='<div class="groupFilter"><input type="search" id="groupQuery" placeholder="Filter '+kind+' in both dropdowns" aria-label="Filter '+kind+' in both dropdowns" aria-controls="groupA groupB">'+
       '<button class="compact" id="clearGroups">Clear filter</button><select id="groupOrder" aria-label="Group order">'+
@@ -215,7 +227,7 @@ const graph=(()=>{
       '<option>Name A-Z</option><option>Name Z-A</option><option>Largest first</option><option>Smallest first</option></select><small id="groupCount" role="status"></small></div>';
     at.innerHTML=heading+groupFilter+'<div class="mapControls">'+select(first,'A')+'<button id="swapGroups" aria-label="Swap groups" title="Swap groups"><svg width="18" height="18" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h15l-4-4M18 14H3l4 4" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>'+
       select(second,'B')+'<label>Suggest pairs by<select id="mapRule">'+options+'</select></label></div>'+
-      '<div class="mapContext">'+detail+'</div>'+sections+
+      '<div class="mapContext">'+selection+detail+'</div>'+sections+
       (rankedItems?'<details id="candidates"><summary>'+(smallest?'Smallest':'Largest')+' matches for A</summary>'+
         '<select id="rankOrder" aria-label="Match order"><option>Largest first</option><option>Smallest first</option></select>'+rankedItems+'</details>':'')+
       '<div class="graphGrid"><article class="mapPanel"><div class="row"><div><h2>Conversation map</h2><p id="mapTotals">'+result.shared.length+' shared ID'+(result.shared.length===1?'':'s')+' / '+result.matches.length+' suggested pair'+(result.matches.length===1?'':'s')+'</p></div>'+
@@ -249,7 +261,7 @@ const graph=(()=>{
     };
     filterGroups();
     for(const [i,id] of ['groupA','groupB'].entries())$(id).onchange=e=>{
-      const pair=pairs[kind], key=groups[+e.target.value].id;
+      const pair=pairs[kind], key=e.target.value;
       if(pair[1-i]===key)pair[1-i]=pair[i];
       pair[i]=key;reset();renderGraph();
     };
@@ -292,7 +304,7 @@ const graph=(()=>{
         positions.set(k,{x,y});
         spokes.push('<path class="spoke '+side+'" d="M'+cx+' '+cy+'L'+x+' '+y+'"/>');
         const r=byId.get(k);
-        nodes.push('<circle data-node="'+esc(k)+'" class="node '+side+(result.used.has(k)?' paired':'')+'" cx="'+x+'" cy="'+y+'" r="'+dot.toFixed(2)+'"><title>'+esc(r.name+' / '+r.family)+'</title></circle>');
+        nodes.push('<circle data-node="'+esc(k)+'" class="node '+side+(result.used.has(k)?' paired':'')+'" cx="'+x+'" cy="'+y+'" r="'+dot.toFixed(2)+'"><title>'+esc(recordLabel(r))+'</title></circle>');
       });
     });
     for(const {x,y} of result.matches){
@@ -326,7 +338,7 @@ const graph=(()=>{
       const key=el.dataset.node||el.dataset.conv||el.dataset.x;
       if(key===id||key===mate)el.classList.add('lit');
     }
-    $('hoverName').textContent=id&&byId.has(id)?byId.get(id).name+(mate?' / '+lookup.get(id).why:''):
+    $('hoverName').textContent=id&&byId.has(id)?recordLabel(byId.get(id))+(mate?' / '+lookup.get(id).why:''):
       'Select a dot to inspect the conversation and any suggested match.';
   }
   function drawList(){
@@ -351,7 +363,7 @@ const graph=(()=>{
     $('mapRows').innerHTML=visible.map(({k,side,r})=>{
       const m=lookup.get(k);
       return '<button data-conv="'+esc(k)+'"><span class="mark '+side+'">'+(side==='shared'?'AB':side)+'</span><span><b>'+highlightText(r.name,q)+'</b>'+
-        small(r.family+' / '+date(r.updated)+' / '+r.uid.slice(-8)+(listOrder.endsWith(' links')?' / '+knownLinks(r)+' known links':''))+matchLines(r,q)+(m?'<em>'+esc(m.why+' / '+getName(m.key))+'</em>':'')+'</span></button>';
+        small(recordMeta(r)+' / '+date(r.updated)+(listOrder.endsWith(' links')?' / '+knownLinks(r)+' known links':''))+matchLines(r,q)+(m?'<em>'+esc(m.why+' / '+getName(m.key))+'</em>':'')+'</span></button>';
     }).join('')||'<p class="empty">No conversations in this selection.</p>';
     $('mapRows').onpointerover=e=>{const b=e.target.closest('[data-conv]');if(b)highlight(b.dataset.conv)};
     $('mapRows').onpointerleave=()=>highlight(chosen);
@@ -364,7 +376,7 @@ const graph=(()=>{
       g.ids.has(key)?[(i?'B':'A')+' / '+g.name]:[]);
     $('conversationBody').innerHTML=summary(r)+matchLines(r,searchQuery(query),true)+'<div class="box">'+groupsHere.map(small).join('')+
       (groupsHere.length===2?'<b>Same product and session ID in both groups</b>':'')+'</div>'+
-      (mate?'<div class="section"><b>Suggested pair</b><p>'+esc(mate.why)+'</p><button class="link" data-mate="'+esc(mate.key)+'">'+esc(getName(mate.key))+'</button>'+small(byId.get(mate.key).family+' / '+byId.get(mate.key).uid)+'</div>':'')+
+      (mate?'<div class="section"><b>Suggested pair</b><p>'+esc(mate.why)+'</p><button class="link" data-mate="'+esc(mate.key)+'">'+esc(getName(mate.key))+'</button>'+small(recordMeta(byId.get(mate.key)))+'</div>':'')+
       (r.links.length?'<h3>Project links</h3>'+r.links.map(link).join(''):'')+
       '<button class="compact graphStart" data-go="'+esc(key)+'">Open inventory record</button>'+
       visibilitySummary(r)+reopen(r)+'<h3>Source evidence</h3>'+evidence(r);
@@ -376,6 +388,7 @@ const graph=(()=>{
     const el=e.target.closest('[data-node],button');
     if(!el||busy)return;
     const d=el.dataset;
+    if('useSelection' in d){open('projects');return}
     if(d.mode){open(d.mode);return}
     if(d.node||d.conv){inspect(d.node||d.conv);return}
     if(d.subset){filter=d.subset;drawList();return}

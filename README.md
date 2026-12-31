@@ -109,6 +109,10 @@ The destination uses its own signed-in account, workspace and local profile. Che
 
 ## Compare conversations
 
+Inventory, the visibility matrix, selection labels and Compare use the same name, suggested interface and last eight ID characters. For example, two projects might read `North trail / Codex App / a1b2c3d4` and `North trail / ChatGPT App or ChatGPT Web / 3c4d5e6f`. The interface follows **How to reopen**. When App and Web have equal support and the origin is unknown, both appear. Only a dated check counts as **Confirmed**. Search by interface name to find these labels.
+
+**Source** tells you where the evidence came from, such as the Windows profile or ChatGPT cache. One source can include sessions from different interfaces. **Compare > Sources** groups records by evidence source. Record identity uses the kind, product and full ID throughout. A change in the label leaves that identity intact.
+
 Search in Inventory to highlight matching text. A labeled excerpt explains matches in fields such as folders, aliases, notes and linked project names. Select a record to see **Search matches** in its details. Searches ignore capitalization and accept either slash direction in paths.
 
 Both **List** and **Visibility matrix** show a folder for a project and a speech bubble for a session. Hover over an icon to check the product and type. Click the name for details. Check any combination of rows to select them.
@@ -118,7 +122,9 @@ Both **List** and **Visibility matrix** show a folder for a project and a speech
 - With two projects, **Compare selected** opens the conversation map in selection order, A then B. With two sessions or a project and a session, it opens their details side by side. You can inspect either conversation there.
 - With three or more records, **Compare in matrix** shows the checked records together in the visibility matrix. The conversation map still compares two groups at a time.
 
-Alternatively select **Compare** and choose A and B directly. The keyword field above the dropdowns filters both lists. The project picker starts with the Inventory search when opened from Inventory and searches the same project metadata. Source and section choices also match their member records. Changing this field keeps the displayed pair until you choose a group. **Clear filter** restores all choices. The separate conversation search narrows the diagram's list. The list grows as you make the window taller.
+Check exactly two projects in Inventory. **Compare**, **Compare selected** and **Compare conversations** on either checked project open them as A and B in check order. **Inventory selection** indicates an exact match. You can swap or change the groups without changing the checks. Choose **Use Inventory selection** to restore the checked pair.
+
+Alternatively select **Compare** and choose A and B directly. The keyword field above the dropdowns filters both lists. The project picker starts with the Inventory search unless it would hide a selected project. In that case only the Compare filter clears. Both searches use the same project metadata. Source and section choices also match their member records. Changing this field keeps the displayed pair until you choose a group. **Clear filter** restores all choices. The separate conversation search narrows the diagram's list. The list grows as you make the window taller.
 
 Choose **Largest matches for A** to see up to six alternatives ranked by the number of shared IDs plus suggested pairs across the full inventory. The swap button reverses the comparison.
 

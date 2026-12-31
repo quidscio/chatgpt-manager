@@ -155,7 +155,7 @@ const reader=(()=>{
   function open(r){
     record=r;
     $('readerTitle').textContent=r.name;
-    $('readerId').textContent=r.family+' / '+r.uid;
+    $('readerId').textContent=r.interfaceLabel+' / '+r.uid;
     const profiles=[...new Set(r.observations.filter(o=>!o.referenceOnly).map(o=>o.source))].filter(i=>
       r.family==='Codex'&&['windows','wsl','native'].includes(data.sources[i].platform));
     const source=$('readerSource');

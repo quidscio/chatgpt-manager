@@ -18,6 +18,16 @@ const sources = r => srcs(r).join(' / ');
 const recent = r => r.last || r.updated;
 const project = r => r.kind==='Project';
 const session = r => r.kind==='Session';
+// Labels describe where to look. Identity always uses the full inventory key.
+const recordMeta = r => r.interfaceLabel+' / '+r.uid.slice(-8);
+const recordLabel = r => r.name+' / '+recordMeta(r);
+const sourceHint = r => 'Source - '+srcs(r).join(', ');
+function recordInfo(r,extra=''){
+  const label=recordMeta(r), hint=sourceHint(r);
+  return '<small class="recordInfo" title="'+esc([label,extra,hint].filter(Boolean).join(' / '))+'">'+
+    '<span class="recordMeta">'+esc(label)+'</span>'+(extra?'<span>'+esc(extra)+'</span>':'')+
+    '<span class="sourceHint">'+esc(hint)+'</span></small>';
+}
 const knownLinks = r => project(r)?r.linked.length:r.links.length;
 const byName = (a,b) => a.name.localeCompare(b.name)||a.key.localeCompare(b.key);
 function byActivity(a,b,dir){
@@ -99,10 +109,10 @@ function showWhy(key,name){
   const linked=Object.entries(r.related).filter(([,why])=>why.includes('Refers to')||why.includes('Referred to by')).map(([id])=>id);
   const related=c.relatedOnly?'<div class="section"><h3>Check the linked record</h3>'+
     (linked.length?linked.map(id=>'<button class="link" data-linked="'+esc(id)+'">'+esc(getName(id))+
-      ' / '+esc(byId.get(id).family)+'</button><code>'+esc(byId.get(id).uid)+'</code>').join(''):
+      ' / '+esc(recordMeta(byId.get(id)))+'</button><code>'+esc(byId.get(id).uid)+'</code>').join(''):
       '<p>The linked ID is missing from the current inventory.</p>'+
       unique(r.observations.map(o=>o.backing)).map(id=>'<code>'+esc(id)+'</code>').join(''))+'</div>':'';
-  $('why').innerHTML='<div class="section"><b>'+esc(r.name)+'</b>'+small(r.family+' / '+r.kind)+
+  $('why').innerHTML='<div class="section"><b>'+esc(r.name)+'</b>'+small(r.interfaceLabel+' / '+r.kind)+
     '<code>'+esc(r.uid)+'</code></div>'+
     '<div class="guide">'+badge(c.status)+'<b>'+esc(basis(c))+'</b></div>'+
     (confirmed?'<p>This check records past visibility. Clearing it restores the automatic rating.</p>'+
@@ -122,14 +132,14 @@ function drawMatrix(subset,q){
     data.interfaces.map(n=>'<th scope="col"'+column(n)+'>'+esc(n)+'</th>').join('')+'</tr></thead><tbody>'+
     subset.map(r=>'<tr><th scope="row"><div class="matrixTitle">'+pickBox(r)+icon(r)+
       '<div class="matrixText"><button class="link" data-open="'+esc(r.key)+'">'+highlightText(r.name,q)+'</button>'+
-      small([r.kind,r.family,sources(r),r.uid.slice(-8),session(r)&&r.archive==='Archived'?'Archived':''].filter(Boolean).join(' / '))+matchLines(r,q)+'</div></div></th>'+
+      recordInfo(r,r.kind+(session(r)&&r.archive==='Archived'?' / Archived':''))+matchLines(r,q)+'</div></div></th>'+
       data.interfaces.map(n=>'<td data-name="'+esc(n)+'"'+column(n)+'>'+ratingButton(r,n,false)+'</td>').join('')+'</tr>').join('')+
     '</tbody></table>':'<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
 }
 function icon(r) {
   const shape = project(r) ? 'M3 6h7l2 2h9v12H3z M3 11h18' :
     'M4 4h16v13H9l-5 4z M8 9h8 M8 12h5';
-  return '<span class="icon '+esc(r.family.toLowerCase())+'" title="'+esc(r.family+' '+r.kind)+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="'+shape+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>';
+  return '<span class="icon '+esc(r.family.toLowerCase())+'" title="'+esc(r.kind+' / '+r.interfaceLabel)+'"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24"><path d="'+shape+'" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></svg></span>';
 }
 function getName(id) {return byId.get(id)?.name || id}
 function link(id) {
@@ -153,6 +163,8 @@ function indexRow(r){
   add('Folder',...r.folders,...r.paths);
   add('ID',r.uid);
   add('Product',r.family);
+  r.interfaceLabel=interfaceLabel(r);
+  add('Interface',r.interfaceLabel);
   add('Alias',r.review.aliases);
   add('Notes',r.review.notes);
   for(const o of r.observations){
@@ -197,14 +209,19 @@ function matchLines(r,q,all=false){
     (hits.length>lines.length?small('+'+(hits.length-lines.length)+' more in details'):'');
 }
 function pickBox(r){
-  const label='Select '+r.kind.toLowerCase()+' / '+r.name+' / '+r.family+' / '+r.uid.slice(-8);
+  const label='Select '+r.kind.toLowerCase()+' / '+recordLabel(r);
   return '<label class="pickBox" title="'+esc(label)+' (Shift-click for a range)"><input type="checkbox" data-pick="'+esc(r.key)+
     '" aria-label="'+esc(label)+'"></label>';
 }
 const pageKeys=()=>rows.slice(page*size,(page+1)*size).map(r=>r.key);
+function selectedProjectPair(){
+  if(picked.size!==2)return null;
+  const keys=[...picked];
+  return keys.every(k=>project(byId.get(k)))?keys:null;
+}
 function pickLabel(key,i){
-  const r=byId.get(key),label=r.name+' / '+r.kind+' / '+r.family+' / '+r.uid.slice(-8);
-  return '<button data-remove-pick="'+esc(key)+'" aria-label="Remove '+esc(label)+'" title="Remove '+esc(label)+'">'+
+  const r=byId.get(key),label=recordLabel(r);
+  return '<button data-remove-pick="'+esc(key)+'" aria-label="Remove '+esc(r.kind+' / '+label)+'" title="Remove '+esc(label+' / '+sourceHint(r))+'">'+
     '<b>'+(i?'B':'A')+'</b><span>'+esc(label)+'</span><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>';
 }
 function updateSelection(){
@@ -370,9 +387,9 @@ function render() {
   if(matrixMode){drawMatrix(subset,q);updateSelection();return}
   $('list').innerHTML=subset.map(r=>{
     const info=project(r)?r.linked.length+' linked':(counting?knownLinks(r)+' / ':'')+r.state;
-    const line=[r.family,sources(r),session(r)?r.links.map(getName).join(', '):r.flags.join(' / ')].filter(Boolean).join(' / ');
+    const line=session(r)?r.links.map(getName).join(', '):r.flags.join(' / ');
     return '<div class="resultRow">'+pickBox(r)+'<button class="record '+(r.key===selected?'selected':'')+'" data-id="'+esc(r.key)+'">'+icon(r)+
-      '<span class="text"><b>'+highlightText(r.name,q)+'</b>'+small(line)+matchLines(r,q)+'</span><span class="end">'+
+      '<span class="text"><b>'+highlightText(r.name,q)+'</b>'+recordInfo(r,line)+matchLines(r,q)+'</span><span class="end">'+
       esc(counting?info:r.review.decision || info)+small(date(recent(r)))+'</span></button></div>';
   }).join('') || '<div class="empty">No matches. <button data-reset>Clear filters</button></div>';
   updateSelection();
@@ -397,7 +414,7 @@ function summary(r) {
     Unassigned:'A source explicitly reports no project assignment.',
     Conflict:'Project evidence disagrees. Check the IDs and sources below.'
   };
-  return '<div class="tags">'+tag(r.family,r.family==='Codex'?'blue':'green')+tag(r.kind)+
+  return '<div class="tags">'+tag(r.interfaceLabel,r.family==='Codex'?'blue':'green')+tag(r.kind)+
     r.flags.map(f=>tag(f,'gold')).join('')+(session(r)?tag(r.state)+tag(r.archive==='Unknown'?'Archive unknown':r.archive):'')+'</div>'+
     '<h2>'+esc(r.name)+'</h2><code>'+esc(r.uid)+'</code>'+paths(r)+
     (session(r)?'<div class="inspectLine"><button class="primary" data-inspect="'+esc(r.key)+'">Inspect conversation</button>'+
@@ -487,6 +504,15 @@ function reopenPlan(r){
   return {routes,note};
 }
 
+function interfaceLabel(r){
+  if(r.family==='Manual')return 'Local entry';
+  const {routes:[first,second]}=reopenPlan(r);
+  if(!first)return r.family+' (interface unknown)';
+  if(r.family==='ChatGPT'&&!first.origin&&first.status===second?.status)
+    return chatApp+' or '+chatWeb;
+  return first.name;
+}
+
 function routeInstructions(r,route){
   const archived=r.archive==='Archived', conflict=r.archive==='Conflict';
   if(project(r)){
@@ -529,12 +555,12 @@ function detail() {
   $('detail').scrollTop=0;
   if(!r){$('detail').innerHTML='<p>Select a record to inspect its evidence.</p>';return}
   const related=Object.entries(r.related).map(([id,why])=>
-    '<div class="row match"><div>'+link(id)+small(byId.get(id).family+' / '+why.join(' / '))+'</div><button data-compare="'+esc(id)+'">Compare</button></div>').join('');
+    '<div class="row match"><div>'+link(id)+small(recordMeta(byId.get(id))+' / '+why.join(' / '))+'</div><button data-compare="'+esc(id)+'">Compare</button></div>').join('');
   const linked=r.linked.map(k=>byId.get(k)).sort(recordOrder($('sort').value)).map(t=>t.key);
   const matches=matchLines(r,searchQuery($('query').value),true);
   $('detail').innerHTML=summary(r)+(matches?'<div class="box"><b>Search matches</b>'+matches+'</div>':'')+
     (project(r)?'<button class="compact graphStart" data-map="'+esc(r.key)+'">Compare conversations</button>':'')+
-    '<div class="section row"><div>'+esc(sources(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
+    '<div class="section row"><div>'+esc(sourceHint(r))+small('Checked '+time(data.sources[r.observations[0].source].checked))+'</div><button id="edit">Review &amp; notes</button></div>'+
     visibilitySummary(r)+reopen(r)+
     (r.links.length?'<h3>'+r.state+' project IDs</h3>'+r.links.map(link).join(''):'')+
     (related?'<div class="section"><h3>Related records</h3>'+related+'</div>':'')+
@@ -596,7 +622,7 @@ function edit(action,preferred=''){
       picker.replaceChildren(new Option('None',''));
       if(current&&!byId.has(current))picker.add(new Option('Missing / '+current,current));
       for(const p of projects.sort(recordOrder($('preferenceOrder').value)))
-        picker.add(new Option(p.name+' / '+p.family+' / '+p.uid.slice(-8),p.key));
+        picker.add(new Option(recordLabel(p),p.key));
       picker.value=current||'';
     }
     preferences(pref);
@@ -658,7 +684,7 @@ document.onclick=e=>{
   }
   if(b.id==='compareSelected'){
     const [first,other]=picked;
-    if(project(byId.get(first))&&project(byId.get(other)))graph.open('projects',first,other);
+    if(selectedProjectPair())graph.open('projects');
     else{
       drawComparison(other,first);
       $('comparison').showModal();
@@ -666,10 +692,9 @@ document.onclick=e=>{
     return;
   }
   if(d.tab==='Compare'){
-    if(picked.size&&picked.size<=2&&[...picked].every(k=>project(byId.get(k)))){
-      graph.open('projects',...picked);return;
-    }
-    if($('query').value.trim()){graph.open('projects');return}
+    const [first]=picked;
+    if(picked.size===1&&project(byId.get(first))){graph.open('projects',first);return}
+    if(selectedProjectPair()||$('query').value.trim()){graph.open('projects');return}
   }
   if(d.tab){
     view=d.tab;page=0;selected='';

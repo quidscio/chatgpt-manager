@@ -79,9 +79,14 @@ nav span{background:#e4eaea;margin-left:5px;padding:1px 6px}
 #selectionNames{flex-wrap:wrap;gap:8px;min-width:0;flex:1 1 290px}
 #selectionNames button{gap:8px;font-size:12px;max-width:100%;min-width:0;flex:0 1 auto}
 @media(min-width:571px){#selectionNames:has(button+button) button{max-width:calc(50% - 4px)}}
-#selectionNames span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:320px}
+#selectionNames span{overflow-wrap:anywhere;white-space:normal;text-align:left}
 #selectionNames svg{flex:none}
-#selectionNames b{color:var(--teal)}
+#selectionNames b{color:#2967ab}
+#selectionNames button+button b{color:var(--teal)}
+.recordMeta{color:#2f5058;font-weight:550}
+.sourceHint{font-size:12px;color:var(--sub);font-weight:400}
+.record .recordInfo,.matrixText .recordInfo{display:flex;flex-wrap:wrap;gap:2px 9px;white-space:normal;overflow-wrap:anywhere}
+.recordInfo span+span{border-left:1px solid #b6c8ca;padding-left:9px}
 mark{background:#ffdf8c;color:#402e08;border-radius:2px}
 .record .searchHit,.record .text b:has(mark),.searchHit{white-space:normal;overflow-wrap:anywhere}
 .searchHit strong{color:#345359;margin-right:4px}
